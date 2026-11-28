@@ -1,0 +1,150 @@
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #fafafa;
+  color: #111;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    "Liberation Mono", "Courier New", monospace;
+  line-height: 1.6;
+}
+
+main {
+  width: min(65ch, calc(100% - 2rem));
+  margin: 3rem auto 6rem;
+}
+
+a {
+  color: inherit;
+}
+
+h1, h2 {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+strong {
+  font-weight: 700;
+}
+
+code {
+  background: #eee;
+  padding: 0 .15em;
+}
+
+.muted {
+  color: #666;
+}
+
+/* site header */
+
+header.site-header {
+  margin-bottom: 3rem;
+}
+
+header.site-header h1 {
+  margin: 0 0 .25rem;
+}
+
+/* home */
+
+.sections {
+  list-style: none;
+  padding: 0;
+}
+
+.sections li {
+  margin-bottom: 1rem;
+}
+
+/* blog feed */
+
+article {
+  margin: 0 0 4rem;
+  scroll-margin-top: 2rem;
+}
+
+article > header {
+  margin-bottom: 1rem;
+}
+
+article time {
+  color: #666;
+}
+
+article h2 {
+  margin: .25rem 0 0;
+}
+
+.body {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+footer {
+  border-top: 1px solid #ccc;
+  padding-top: 1rem;
+  color: #666;
+}
+
+/* forms */
+
+textarea,
+input[type="text"],
+input[type="password"] {
+  width: 100%;
+  border: 1px solid #999;
+  border-radius: 0;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  padding: .6rem;
+}
+
+textarea {
+  min-height: 18rem;
+  resize: vertical;
+}
+
+button {
+  border: 1px solid #111;
+  border-radius: 0;
+  background: #111;
+  color: #fff;
+  font: inherit;
+  padding: .5rem .8rem;
+  cursor: pointer;
+}
+
+button.danger {
+  background: #fff;
+  color: #111;
+}
+
+form {
+  margin: 1rem 0 2rem;
+}
+
+label {
+  display: block;
+  margin-bottom: .4rem;
+}
+
+/* blog admin */
+
+.note {
+  border-top: 1px solid #ccc;
+  padding: 1rem 0;
+}
+
+.note-actions {
+  display: flex;
+  gap: .75rem;
+  margin-top: .75rem;
+}
