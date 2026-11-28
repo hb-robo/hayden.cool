@@ -1,6 +1,7 @@
 import { requireAdmin } from "../shared/auth.js";
 import { planImport } from "./import.js";
 import { renderHome, renderItems, renderMatch, renderMatches } from "./pages.js";
+import { createMatch, deleteMatch, editMatch } from "./write.js";
 import { list, notFound, page } from "./view.js";
 
 const importForm = `
@@ -119,16 +120,24 @@ export async function handleOw(request, env, url) {
     return handleImport(request, env);
   }
 
+  const [, id, action] = path.match(/^\/ow\/matches\/(\d+)(?:\/(edit|delete))?$/) ?? [];
+
+  if (request.method === "POST") {
+    if (path === "/ow") return createMatch(request, env);
+    if (id && action === "edit") return editMatch(request, env, Number(id));
+    if (id && action === "delete") return deleteMatch(request, env, Number(id));
+    return new Response("Method Not Allowed", { status: 405 });
+  }
+
   if (request.method !== "GET") {
     return new Response("Method Not Allowed", { status: 405 });
   }
 
-  if (path === "/ow") return renderHome(request, env);
+  if (path === "/ow") return renderHome(request, env, url);
   if (path === "/ow/matches") return renderMatches(env, url);
   if (path === "/ow/items") return renderItems(env);
-
-  const match = path.match(/^\/ow\/matches\/(\d+)$/);
-  if (match) return renderMatch(env, Number(match[1]));
+  if (id && !action) return renderMatch(request, env, Number(id));
+  if (id && action === "edit") return editMatch(request, env, Number(id));
 
   return notFound();
 }

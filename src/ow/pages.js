@@ -1,6 +1,7 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
 import { FLAG_LEGEND, QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
+import { newMatchForm } from "./write.js";
 
 const MATCH_COLUMNS = `
   m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
@@ -56,8 +57,24 @@ function scopeLabel(item) {
   return item.hero ?? item.role?.toLowerCase() ?? "all heroes";
 }
 
-export async function renderHome(request, env) {
+// After logging a game: "saved Colosseo · edit", so a typo is one click away.
+async function savedLine(db, url) {
+  const id = url.searchParams.get("saved");
+  if (!/^\d+$/.test(id ?? "")) return "";
+
+  const m = await db.prepare(
+    "SELECT m.id, mp.name AS map FROM matches m JOIN maps mp ON mp.id = m.map_id WHERE m.id = ?",
+  ).bind(Number(id)).first();
+
+  return m
+    ? `<p>saved <a href="/ow/matches/${m.id}">${escapeHtml(m.map)}</a> · <a href="/ow/matches/${m.id}/edit">edit</a></p>`
+    : "";
+}
+
+export async function renderHome(request, env, url) {
   const db = env.OW_DB;
+  const admin = await isAuthenticated(request, env);
+  const logForm = admin ? `${await savedLine(db, url)}${await newMatchForm(env)}` : "";
   const [totals, recent, items] = await Promise.all([
     db.prepare(
       `SELECT count(*) AS games, count(DISTINCT played_on) AS days,
@@ -77,9 +94,8 @@ export async function renderHome(request, env) {
   ]);
 
   if (!totals.games) {
-    const admin = await isAuthenticated(request, env);
     return page("ow", `<p class="muted">nothing logged yet.</p>
-    ${admin ? `<p><a href="/ow/import">import from the sheet</a></p>` : ""}`);
+    ${admin ? `<p><a href="/ow/import">import from the sheet</a></p>${logForm}` : ""}`);
   }
 
   const incomplete = totals.incomplete
@@ -88,7 +104,8 @@ export async function renderHome(request, env) {
 
   return page(
     "ow",
-    `<p>${totals.games} games over ${totals.days} play days${incomplete}</p>
+    `${logForm}
+    <p>${totals.games} games over ${totals.days} play days${incomplete}</p>
 
     <h2>practicing</h2>
     <ul>${items.results
@@ -171,7 +188,7 @@ export async function renderMatches(env, url) {
   );
 }
 
-export async function renderMatch(env, id) {
+export async function renderMatch(request, env, id) {
   const m = await env.OW_DB.prepare(`SELECT ${MATCH_COLUMNS} ${MATCH_FROM} WHERE m.id = ?`)
     .bind(id)
     .first();
@@ -197,7 +214,7 @@ export async function renderMatch(env, id) {
     <h2>focus</h2>
     ${focus}
 
-    <p><a href="/ow/matches">all games</a></p>`,
+    <p>${(await isAuthenticated(request, env)) ? `<a href="/ow/matches/${m.id}/edit">edit</a> · ` : ""}<a href="/ow/matches">all games</a></p>`,
   );
 }
 
