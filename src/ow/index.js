@@ -1,18 +1,7 @@
 import { requireAdmin } from "../shared/auth.js";
-import { escapeHtml, layout } from "../shared/html.js";
 import { planImport } from "./import.js";
-
-const SECTION = { name: "ow", href: "/ow" };
-
-function page(title, body, status = 200) {
-  return new Response(layout({ title: `${title} — hayden.cool`, section: SECTION, body }), {
-    status,
-    headers: { "Content-Type": "text/html; charset=UTF-8" },
-  });
-}
-
-const list = (lines) =>
-  `<ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`;
+import { renderHome, renderItems, renderMatch, renderMatches } from "./pages.js";
+import { list, notFound, page } from "./view.js";
 
 const importForm = `
     <h2>import from the sheet</h2>
@@ -124,13 +113,22 @@ async function handleImport(request, env) {
 }
 
 export async function handleOw(request, env, url) {
-  if (url.pathname === "/ow/import") {
+  const path = url.pathname;
+
+  if (path === "/ow/import") {
     return handleImport(request, env);
   }
 
-  if (url.pathname !== "/ow" || request.method !== "GET") {
-    return new Response("Not Found", { status: 404 });
+  if (request.method !== "GET") {
+    return new Response("Method Not Allowed", { status: 405 });
   }
 
-  return page("ow", `<p class="muted">nothing logged yet.</p>`);
+  if (path === "/ow") return renderHome(request, env);
+  if (path === "/ow/matches") return renderMatches(env, url);
+  if (path === "/ow/items") return renderItems(env);
+
+  const match = path.match(/^\/ow\/matches\/(\d+)$/);
+  if (match) return renderMatch(env, Number(match[1]));
+
+  return notFound();
 }

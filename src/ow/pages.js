@@ -1,0 +1,223 @@
+import { isAuthenticated } from "../shared/auth.js";
+import { escapeHtml, renderBody } from "../shared/html.js";
+import { QUEUES, flag, missing, notFound, page, ratio } from "./view.js";
+
+const MATCH_COLUMNS = `
+  m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
+  m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.is_complete,
+  mp.name AS map, mp.mode_type, h.name AS hero, h.role,
+  p.title AS focus_title`;
+
+const MATCH_FROM = `
+  FROM matches m
+  JOIN maps mp ON mp.id = m.map_id
+  JOIN heroes h ON h.id = m.main_hero_id
+  LEFT JOIN practice_items p ON p.id = m.focus_item_id`;
+
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const weekday = (iso) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+
+// Games grouped under a heading row per play day, in one table so the columns
+// line up across days. No results here, by design: a game's result is only
+// on its own page.
+function dayGroups(matches) {
+  const days = [];
+  for (const m of matches) {
+    if (days.at(-1)?.date !== m.played_on) days.push({ date: m.played_on, games: [] });
+    days.at(-1).games.push(m);
+  }
+
+  if (!days.length) return "";
+
+  return `
+    <div class="scroll"><table class="games">${days
+      .map(
+        (day) => `
+      <tbody>
+        <tr class="day"><th colspan="5">${day.date} ${weekday(day.date)} <span class="muted">· ${day.games.length} ${day.games.length === 1 ? "game" : "games"}</span></th></tr>${day.games
+          .map(
+            (m) => `
+        <tr>
+          <td><a href="/ow/matches/${m.id}">${escapeHtml(m.map)}</a></td>
+          <td>${escapeHtml(m.hero)}</td>
+          <td>${QUEUES[m.queue]}</td>
+          <td>${ratio(m)}</td>
+          <td>${flag(m)}</td>
+        </tr>`,
+          )
+          .join("")}
+      </tbody>`,
+      )
+      .join("")}
+    </table></div>`;
+}
+
+function scopeLabel(item) {
+  return item.hero ?? item.role?.toLowerCase() ?? "all heroes";
+}
+
+export async function renderHome(request, env) {
+  const db = env.OW_DB;
+  const [totals, recent, items] = await Promise.all([
+    db.prepare(
+      `SELECT count(*) AS games, count(DISTINCT played_on) AS days,
+         coalesce(sum(NOT is_complete), 0) AS incomplete FROM matches`,
+    ).first(),
+    db.prepare(
+      `SELECT ${MATCH_COLUMNS} ${MATCH_FROM}
+       WHERE m.played_on >= (SELECT min(d) FROM (
+         SELECT DISTINCT played_on AS d FROM matches ORDER BY d DESC LIMIT 2))
+       ORDER BY m.played_on DESC, m.id DESC`,
+    ).all(),
+    db.prepare(
+      `SELECT p.title, p.role, h.name AS hero FROM practice_items p
+       LEFT JOIN heroes h ON h.id = p.hero_id
+       WHERE p.status = 'in_progress' ORDER BY p.id`,
+    ).all(),
+  ]);
+
+  if (!totals.games) {
+    const admin = await isAuthenticated(request, env);
+    return page("ow", `<p class="muted">nothing logged yet.</p>
+    ${admin ? `<p><a href="/ow/import">import from the sheet</a></p>` : ""}`);
+  }
+
+  const incomplete = totals.incomplete
+    ? ` · <a href="/ow/matches?incomplete=1">${totals.incomplete} need a note</a>`
+    : "";
+
+  return page(
+    "ow",
+    `<p>${totals.games} games over ${totals.days} play days${incomplete}</p>
+
+    <h2>practicing</h2>
+    <ul>${items.results
+      .map((i) => `<li>${escapeHtml(i.title)} <span class="muted">· ${escapeHtml(scopeLabel(i))}</span></li>`)
+      .join("")}</ul>
+    <p><a href="/ow/items">all practice items</a></p>
+
+    ${dayGroups(recent.results)}
+    <p><a href="/ow/matches">all games</a></p>`,
+  );
+}
+
+// Filters come from the query string; anything malformed is ignored.
+function readFilters(url) {
+  const q = url.searchParams;
+  const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v : "");
+  const id = (v) => (/^\d+$/.test(v ?? "") ? Number(v) : null);
+
+  return {
+    from: date(q.get("from")),
+    to: date(q.get("to")),
+    hero: id(q.get("hero")),
+    map: id(q.get("map")),
+    queue: q.get("queue") in QUEUES ? q.get("queue") : "",
+    incomplete: q.get("incomplete") === "1",
+  };
+}
+
+const option = (value, label, selected) =>
+  `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+
+export async function renderMatches(env, url) {
+  const db = env.OW_DB;
+  const f = readFilters(url);
+  const where = [];
+  const binds = [];
+
+  if (f.from) { where.push("m.played_on >= ?"); binds.push(f.from); }
+  if (f.to) { where.push("m.played_on <= ?"); binds.push(f.to); }
+  if (f.hero) { where.push("m.main_hero_id = ?"); binds.push(f.hero); }
+  if (f.map) { where.push("m.map_id = ?"); binds.push(f.map); }
+  if (f.queue) { where.push("m.queue = ?"); binds.push(f.queue); }
+  if (f.incomplete) where.push("NOT m.is_complete");
+
+  const [matches, heroes, maps] = await Promise.all([
+    db.prepare(
+      `SELECT ${MATCH_COLUMNS} ${MATCH_FROM}
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       ORDER BY m.played_on DESC, m.id DESC`,
+    ).bind(...binds).all(),
+    db.prepare(
+      "SELECT DISTINCT h.id, h.name FROM matches m JOIN heroes h ON h.id = m.main_hero_id ORDER BY h.name",
+    ).all(),
+    db.prepare(
+      "SELECT DISTINCT mp.id, mp.name FROM matches m JOIN maps mp ON mp.id = m.map_id ORDER BY mp.name",
+    ).all(),
+  ]);
+
+  const form = `
+    <form method="get" action="/ow/matches" class="filters">
+      <select name="hero" aria-label="hero">${option("", "any hero", !f.hero)}${heroes.results
+        .map((h) => option(h.id, h.name, h.id === f.hero)).join("")}</select>
+      <select name="map" aria-label="map">${option("", "any map", !f.map)}${maps.results
+        .map((m) => option(m.id, m.name, m.id === f.map)).join("")}</select>
+      <select name="queue" aria-label="queue">${option("", "any queue", !f.queue)}${Object.entries(QUEUES)
+        .map(([value, label]) => option(value, label, value === f.queue)).join("")}</select>
+      <input type="date" name="from" value="${f.from}" aria-label="from">
+      <input type="date" name="to" value="${f.to}" aria-label="to">
+      <label><input type="checkbox" name="incomplete" value="1"${f.incomplete ? " checked" : ""}> needs a note</label>
+      <button type="submit">filter</button> <a href="/ow/matches">clear</a>
+    </form>`;
+
+  const n = matches.results.length;
+
+  return page(
+    "games",
+    `${form}
+    <p class="muted">${n} ${n === 1 ? "game" : "games"}</p>
+    ${dayGroups(matches.results)}`,
+  );
+}
+
+export async function renderMatch(env, id) {
+  const m = await env.OW_DB.prepare(`SELECT ${MATCH_COLUMNS} ${MATCH_FROM} WHERE m.id = ?`)
+    .bind(id)
+    .first();
+
+  if (!m) return notFound();
+
+  const stack = m.stack_size === 1 ? "solo" : `stack of ${m.stack_size}`;
+  const result = { W: "win", L: "loss", D: "draw" }[m.result] ?? "not recorded";
+  const focus = m.focus_item_id
+    ? `<p>${escapeHtml(m.focus_title)}${m.focus_total === null ? "" : ` <span class="muted">· ${ratio(m)}</span>`}</p>
+    ${m.focus_note ? `<div class="body">${renderBody(m.focus_note)}</div>` : ""}`
+    : `<p class="muted">no focus this game</p>`;
+
+  return page(
+    `${m.map}, ${m.played_on}`,
+    `<h2>${m.played_on} ${weekday(m.played_on)} · ${escapeHtml(m.map)}</h2>
+    <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
+    ${m.is_complete ? "" : `<p>${flag(m)} <span class="muted">left out of game stats until it has a ${missing(m).join(" and ")}</span></p>`}
+
+    <h2>play differently</h2>
+    ${m.note?.trim() ? `<div class="body">${renderBody(m.note)}</div>` : `<p class="muted">no note yet</p>`}
+
+    <h2>focus</h2>
+    ${focus}
+
+    <p><a href="/ow/matches">all games</a></p>`,
+  );
+}
+
+export async function renderItems(env) {
+  const items = await env.OW_DB.prepare(
+    `SELECT p.title, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
+     FROM practice_items p LEFT JOIN heroes h ON h.id = p.hero_id
+     ORDER BY p.status = 'complete', p.id`,
+  ).all();
+
+  return page(
+    "practice items",
+    items.results
+      .map(
+        (i) => `
+    <section class="item">
+      <strong>${escapeHtml(i.title)}</strong>
+      <div class="muted">${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${i.status === "complete" ? "complete" : "in progress"}</div>
+    </section>`,
+      )
+      .join("") || `<p class="muted">no practice items yet.</p>`,
+  );
+}
