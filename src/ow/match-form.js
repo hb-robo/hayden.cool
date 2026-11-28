@@ -145,7 +145,7 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, acti
   );
 
   return `
-    <form method="post" action="${escapeHtml(action)}" class="match-form">
+    <form method="post" action="${escapeHtml(action)}" class="ow-form match-form">
       <div class="row">
         <label>date <input type="date" name="played_on" value="${v("played_on")}" required></label>${err(errors, "played_on")}
         <label>map <input type="text" name="map" list="ow-maps" value="${v("map")}" autocomplete="off" required${values.map ? "" : " autofocus"}></label>${err(errors, "map")}

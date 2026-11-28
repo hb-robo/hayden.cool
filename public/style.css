@@ -212,7 +212,7 @@ input[type="number"] {
   margin-bottom: 1rem;
 }
 
-.match-form .row {
+.ow-form .row {
   display: flex;
   flex-wrap: wrap;
   gap: .5rem 1rem;
@@ -220,19 +220,19 @@ input[type="number"] {
   margin-bottom: .75rem;
 }
 
-.match-form .row label {
+.ow-form .row label {
   display: inline-flex;
   gap: .4rem;
   align-items: center;
   margin: 0;
 }
 
-.match-form .row input[type="text"] {
+.ow-form .row input[type="text"] {
   width: 14em;
   padding: .3rem;
 }
 
-.match-form textarea {
+.ow-form textarea {
   min-height: 0;
   margin-bottom: .75rem;
 }
@@ -243,4 +243,12 @@ input.narrow {
 
 .error {
   color: #a00;
+}
+
+.ow-form > input[type="text"] {
+  margin-bottom: .75rem;
+}
+
+.ow-form .row input.short {
+  width: 10em;
 }
