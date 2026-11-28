@@ -1,7 +1,7 @@
 import { requireAdmin } from "../shared/auth.js";
 import { planImport } from "./import.js";
 import { renderHome, renderItems, renderMatch, renderMatches } from "./pages.js";
-import { createMatch, deleteMatch, editMatch } from "./write.js";
+import { createMatch, deleteMatch, editMatch, saveItem } from "./write.js";
 import { list, notFound, page } from "./view.js";
 
 const importForm = `
@@ -121,6 +121,10 @@ export async function handleOw(request, env, url) {
   }
 
   const [, id, action] = path.match(/^\/ow\/matches\/(\d+)(?:\/(edit|delete))?$/) ?? [];
+  const itemId = path.match(/^\/ow\/items\/(\d+)\/edit$/)?.[1];
+
+  if (path === "/ow/items/new") return saveItem(request, env);
+  if (itemId) return saveItem(request, env, Number(itemId));
 
   if (request.method === "POST") {
     if (path === "/ow") return createMatch(request, env);
@@ -135,7 +139,7 @@ export async function handleOw(request, env, url) {
 
   if (path === "/ow") return renderHome(request, env, url);
   if (path === "/ow/matches") return renderMatches(env, url);
-  if (path === "/ow/items") return renderItems(env);
+  if (path === "/ow/items") return renderItems(request, env);
   if (id && !action) return renderMatch(request, env, Number(id));
   if (id && action === "edit") return editMatch(request, env, Number(id));
 

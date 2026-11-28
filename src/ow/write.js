@@ -7,6 +7,7 @@ import {
   renderMatchForm,
   today,
 } from "./match-form.js";
+import { NEW_ITEM, itemToValues, parseItemForm, renderItemForm } from "./item-form.js";
 import { notFound, page } from "./view.js";
 
 const COLUMNS = `played_on, map_id, queue, stack_size, main_hero_id, result, note,
@@ -122,4 +123,57 @@ export async function deleteMatch(request, env, id) {
 
   await env.OW_DB.prepare("DELETE FROM matches WHERE id = ?").bind(id).run();
   return redirect("/ow/matches");
+}
+
+const ITEM_COLUMNS = `title, short_name, hero_id, role, success_def, failure_def,
+  direction, goal_pct, min_attempts, status`;
+
+const bindItem = (row) => [
+  row.title, row.short_name, row.hero_id, row.role, row.success_def, row.failure_def,
+  row.direction, row.goal_pct, row.min_attempts, row.status,
+];
+
+// GET shows the form; POST validates and saves. `id` is null for a new item.
+export async function saveItem(request, env, id = null) {
+  const authRedirect = await requireAdmin(request, env);
+  if (authRedirect) return authRedirect;
+
+  const db = env.OW_DB;
+  const { heroes, items } = await lookups(db);
+  const existing = id === null ? null : await db.prepare(
+    `SELECT id, ${ITEM_COLUMNS} FROM practice_items WHERE id = ?`,
+  ).bind(id).first();
+
+  if (id !== null && !existing) return notFound();
+
+  const title = existing ? "edit practice item" : "new practice item";
+  const action = existing ? `/ow/items/${id}/edit` : "/ow/items/new";
+  const form = (values, errors) => `
+    <h2>${title}</h2>
+    ${renderItemForm({ values, errors, heroes, action, submit: existing ? "save" : "add item" })}
+    <p><a href="/ow/items">cancel</a></p>`;
+
+  if (request.method === "GET") {
+    return page(title, form(existing ? itemToValues(existing) : NEW_ITEM, {}));
+  }
+
+  const { values, errors, row } = parseItemForm(await request.formData(), { heroes, items, id });
+
+  if (Object.keys(errors).length) {
+    return page(title, form(values, errors), 422);
+  }
+
+  if (existing) {
+    await db.prepare(
+      `UPDATE practice_items SET title = ?, short_name = ?, hero_id = ?, role = ?,
+         success_def = ?, failure_def = ?, direction = ?, goal_pct = ?,
+         min_attempts = ?, status = ? WHERE id = ?`,
+    ).bind(...bindItem(row), id).run();
+  } else {
+    await db.prepare(
+      `INSERT INTO practice_items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(...bindItem(row)).run();
+  }
+
+  return redirect("/ow/items");
 }

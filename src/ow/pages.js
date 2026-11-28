@@ -218,23 +218,27 @@ export async function renderMatch(request, env, id) {
   );
 }
 
-export async function renderItems(env) {
+export async function renderItems(request, env) {
+  const admin = await isAuthenticated(request, env);
   const items = await env.OW_DB.prepare(
-    `SELECT p.title, p.short_name, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
+    `SELECT p.id, p.title, p.short_name, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
      FROM practice_items p LEFT JOIN heroes h ON h.id = p.hero_id
      ORDER BY p.status = 'complete', p.id`,
   ).all();
 
-  return page(
-    "practice items",
-    items.results
-      .map(
-        (i) => `
+  const list = items.results
+    .map(
+      (i) => `
     <section class="item">
-      <strong>${escapeHtml(i.title)}</strong>
+      <strong>${escapeHtml(i.title)}</strong>${admin ? ` <a href="/ow/items/${i.id}/edit" class="muted">edit</a>` : ""}
       <div class="muted">${i.short_name ? `${escapeHtml(i.short_name)} · ` : ""}${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${i.status === "complete" ? "complete" : "in progress"}</div>
     </section>`,
-      )
-      .join("") || `<p class="muted">no practice items yet.</p>`,
+    )
+    .join("");
+
+  return page(
+    "practice items",
+    `${list || `<p class="muted">no practice items yet.</p>`}
+    ${admin ? `<p><a href="/ow/items/new">new practice item</a></p>` : ""}`,
   );
 }
