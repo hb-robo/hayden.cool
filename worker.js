@@ -8,44 +8,26 @@ function inSection(path, prefix) {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
-// URLs from before the blog moved under /blog. Permanent redirects so feed
-// readers and old links update themselves; the #note-… fragment survives.
-function legacyRedirect(url) {
-  const path = url.pathname;
-
-  if (path === "/" && url.searchParams.has("note")) {
-    return redirect(`/blog${url.search}`, {}, 301);
-  }
-
-  if (path === "/feed.xml") {
-    return redirect("/blog/feed.xml", {}, 301);
-  }
-
-  if (path === "/admin/login") {
-    return redirect("/login", {}, 301);
-  }
-
-  if (inSection(path, "/admin")) {
-    return redirect("/blog/admin", {}, 301);
-  }
-
-  return null;
-}
-
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    const legacy = legacyRedirect(url);
-    if (legacy) return legacy;
+    // Old blog URLs, kept working for links and feed readers.
+    if (path === "/" && url.searchParams.has("note")) {
+      return redirect(`/blog${url.search}`, {}, 301);
+    }
+
+    if (path === "/feed.xml") {
+      return redirect("/blog/feed.xml", {}, 301);
+    }
 
     if (path === "/login") {
       return handleLogin(request, env);
     }
 
-    if (path === "/logout") {
-      return handleLogout(request);
+    if (path === "/logout" && request.method === "POST") {
+      return handleLogout();
     }
 
     if (inSection(path, "/blog")) {

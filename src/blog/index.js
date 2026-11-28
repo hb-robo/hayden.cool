@@ -1,4 +1,4 @@
-import { requireAuth } from "../shared/auth.js";
+import { requireAdmin } from "../shared/auth.js";
 import {
   escapeHtml,
   escapeXml,
@@ -8,12 +8,25 @@ import {
   layout,
   renderBody,
 } from "../shared/html.js";
-import { htmlResponse, notFound, redirect } from "../shared/http.js";
-import { deleteNote, getNote, getNotes, insertNote, updateNote } from "./db.js";
+import { redirect } from "../shared/http.js";
 
 const SECTION = { name: "blog", href: "/blog" };
 
-// ---------- public ----------
+async function getNotes(env) {
+  const result = await env.DB.prepare(
+    "SELECT id, created_at, title, body FROM blog_notes ORDER BY created_at DESC, id DESC",
+  ).all();
+
+  return result.results;
+}
+
+async function getNote(env, id) {
+  return env.DB.prepare(
+    "SELECT id, created_at, title, body FROM blog_notes WHERE id = ?",
+  )
+    .bind(id)
+    .first();
+}
 
 async function renderFeed(env) {
   const notes = await getNotes(env);
@@ -48,7 +61,12 @@ async function renderFeed(env) {
     </footer>`,
   });
 
-  return htmlResponse(html, { headers: { "Cache-Control": "no-store" } });
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=UTF-8",
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 async function renderFeedXml(request, env) {
@@ -60,9 +78,7 @@ async function renderFeedXml(request, env) {
       const id = encodeURIComponent(note.id);
       const title = note.title || formatDate(note.created_at);
       const link = `${origin}/blog#note-${id}`;
-      // The guid keeps the pre-/blog URL so feed readers don't see every
-      // existing post as new. It is an identifier, not a link, hence
-      // isPermaLink="false".
+      // Keep the pre-/blog URL as the guid so readers don't re-show old posts.
       const guid = `${origin}/?note=${id}#note-${id}`;
 
       return `    <item>
@@ -91,8 +107,6 @@ ${items}
     },
   });
 }
-
-// ---------- admin ----------
 
 function adminPage(notes, editingNote = null) {
   const editor = editingNote
@@ -167,16 +181,18 @@ function adminPage(notes, editingNote = null) {
 }
 
 async function handleAdmin(request, env, url) {
-  const authRedirect = await requireAuth(request, env);
+  const authRedirect = await requireAdmin(request, env);
   if (authRedirect) return authRedirect;
 
-  const path = url.pathname;
+  if (request.method === "GET" && url.pathname === "/blog/admin") {
+    const notes = await getNotes(env);
 
-  if (request.method === "GET" && path === "/blog/admin") {
-    return htmlResponse(adminPage(await getNotes(env)));
+    return new Response(adminPage(notes), {
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
   }
 
-  if (request.method === "GET" && path === "/blog/admin/edit") {
+  if (request.method === "GET" && url.pathname === "/blog/admin/edit") {
     const id = url.searchParams.get("id");
 
     if (!id) {
@@ -186,13 +202,17 @@ async function handleAdmin(request, env, url) {
     const note = await getNote(env, id);
 
     if (!note) {
-      return notFound();
+      return new Response("Not Found", { status: 404 });
     }
 
-    return htmlResponse(adminPage(await getNotes(env), note));
+    const notes = await getNotes(env);
+
+    return new Response(adminPage(notes, note), {
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
   }
 
-  if (request.method === "POST" && path === "/blog/admin/publish") {
+  if (request.method === "POST" && url.pathname === "/blog/admin/publish") {
     const form = await request.formData();
     const title = String(form.get("title") || "").trim();
     const body = String(form.get("body") || "");
@@ -201,11 +221,21 @@ async function handleAdmin(request, env, url) {
       return new Response("Body is required.", { status: 400 });
     }
 
-    await insertNote(env, { title, body });
+    await env.DB.prepare(
+      "INSERT INTO blog_notes (id, created_at, title, body) VALUES (?, ?, ?, ?)",
+    )
+      .bind(
+        crypto.randomUUID(),
+        Math.floor(Date.now() / 1000),
+        title || null,
+        body,
+      )
+      .run();
+
     return redirect("/blog/admin");
   }
 
-  if (request.method === "POST" && path === "/blog/admin/save") {
+  if (request.method === "POST" && url.pathname === "/blog/admin/save") {
     const form = await request.formData();
     const id = String(form.get("id") || "");
     const title = String(form.get("title") || "").trim();
@@ -215,11 +245,16 @@ async function handleAdmin(request, env, url) {
       return new Response("Invalid note.", { status: 400 });
     }
 
-    await updateNote(env, { id, title, body });
+    await env.DB.prepare(
+      "UPDATE blog_notes SET title = ?, body = ? WHERE id = ?",
+    )
+      .bind(title || null, body, id)
+      .run();
+
     return redirect("/blog/admin");
   }
 
-  if (request.method === "POST" && path === "/blog/admin/delete") {
+  if (request.method === "POST" && url.pathname === "/blog/admin/delete") {
     const form = await request.formData();
     const id = String(form.get("id") || "");
 
@@ -227,37 +262,26 @@ async function handleAdmin(request, env, url) {
       return new Response("Invalid note.", { status: 400 });
     }
 
-    await deleteNote(env, id);
+    await env.DB.prepare("DELETE FROM blog_notes WHERE id = ?").bind(id).run();
+
     return redirect("/blog/admin");
   }
 
-  return notFound();
+  return new Response("Not Found", { status: 404 });
 }
 
-// ---------- router ----------
-
 export async function handleBlog(request, env, url) {
-  const path = url.pathname;
-
-  if (path === "/blog/") {
-    return redirect(`/blog${url.search}`, {}, 301);
-  }
-
-  if (path === "/blog" && request.method === "GET") {
+  if (url.pathname === "/blog" && request.method === "GET") {
     return renderFeed(env);
   }
 
-  if (path === "/blog/feed.xml" && request.method === "GET") {
+  if (url.pathname === "/blog/feed.xml") {
     return renderFeedXml(request, env);
   }
 
-  if (path === "/blog/admin/") {
-    return redirect("/blog/admin");
-  }
-
-  if (path === "/blog/admin" || path.startsWith("/blog/admin/")) {
+  if (url.pathname.startsWith("/blog/admin")) {
     return handleAdmin(request, env, url);
   }
 
-  return notFound();
+  return new Response("Not Found", { status: 404 });
 }

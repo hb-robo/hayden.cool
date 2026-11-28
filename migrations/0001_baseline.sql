@@ -1,7 +1,4 @@
--- The schema as it existed before migrations were adopted (formerly schema.sql).
--- Every statement is IF NOT EXISTS, so applying this to the live database
--- changes nothing; wrangler just records it as applied.
-
+-- Formerly schema.sql. IF NOT EXISTS makes this a no-op on the live database.
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,

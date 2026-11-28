@@ -36,8 +36,7 @@ export function formatRssDate(timestamp) {
   return new Date(timestamp * 1000).toUTCString();
 }
 
-// One page shell for every section. `section` is { name, href } and shows
-// as "hayden.cool / name" in the header; omit it on the home page.
+// Shared page shell; `section` ({ name, href }) adds "/ name" to the header.
 export function layout({ title, section = null, description = "", head = "", body }) {
   const crumb = section
     ? ` / <a href="${escapeHtml(section.href)}">${escapeHtml(section.name)}</a>`

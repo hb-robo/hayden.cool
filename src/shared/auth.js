@@ -1,11 +1,8 @@
 import * as Iron from "iron-webcrypto";
 import { escapeHtml, layout } from "./html.js";
-import { htmlResponse, methodNotAllowed, redirect } from "./http.js";
+import { redirect } from "./http.js";
 
-// One session for the whole site. The __Host- prefix makes the browser
-// refuse the cookie unless it is Secure, Path=/ and has no Domain, so it
-// can only ever belong to hayden.cool itself.
-const SESSION_COOKIE = "__Host-session";
+const SESSION_COOKIE = "__Host-notes-session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const encoder = new TextEncoder();
 
@@ -73,8 +70,8 @@ export async function isAuthenticated(request, env) {
   }
 }
 
-// Always Secure: a __Host- cookie without it is dropped by the browser, and
-// browsers accept Secure cookies from http://localhost, so wrangler dev works.
+// Always Secure: browsers drop a __Host- cookie without it (and accept
+// Secure cookies from http://localhost, so login works under wrangler dev).
 function sessionCookie(value) {
   return [
     `${SESSION_COOKIE}=${value}`,
@@ -98,41 +95,23 @@ function expiredSessionCookie() {
   ].join("; ");
 }
 
-// Only follow `next` to a path on this site. "//evil.example" and "/\evil"
-// are treated as other hosts by browsers, so both are rejected.
-function safeNext(value) {
-  const next = String(value || "");
-
-  if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) {
-    return "/";
-  }
-
-  return next;
-}
-
-// Returns a redirect to the login page when the request has no session,
-// or null when the caller may continue.
-export async function requireAuth(request, env) {
+export async function requireAdmin(request, env) {
   if (await isAuthenticated(request, env)) {
     return null;
   }
 
-  const url = new URL(request.url);
-  const next = request.method === "GET" ? url.pathname + url.search : "/";
-
-  return redirect(`/login?next=${encodeURIComponent(next)}`);
+  return redirect("/login");
 }
 
-function loginPage(next, error = "") {
+function loginPage(error = "") {
   return layout({
     title: "login — hayden.cool",
     body: `
     ${error ? `<p>${escapeHtml(error)}</p>` : ""}
 
     <form method="post" action="/login">
-      <input type="hidden" name="next" value="${escapeHtml(next)}">
       <label for="password">password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
       <p><button type="submit">log in</button></p>
     </form>`,
   });
@@ -140,20 +119,23 @@ function loginPage(next, error = "") {
 
 export async function handleLogin(request, env) {
   if (request.method === "GET") {
-    const next = safeNext(new URL(request.url).searchParams.get("next"));
-    return htmlResponse(loginPage(next));
+    return new Response(loginPage(), {
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
   }
 
   if (request.method !== "POST") {
-    return methodNotAllowed();
+    return new Response("Method Not Allowed", { status: 405 });
   }
 
   const form = await request.formData();
   const candidate = String(form.get("password") || "");
-  const next = safeNext(form.get("next"));
 
   if (!env.ADMIN_PASSWORD || !(await passwordMatches(env.ADMIN_PASSWORD, candidate))) {
-    return htmlResponse(loginPage(next, "Invalid password."), { status: 401 });
+    return new Response(loginPage("Invalid password."), {
+      status: 401,
+      headers: { "Content-Type": "text/html; charset=UTF-8" },
+    });
   }
 
   const password = await sessionPassword(env.ADMIN_PASSWORD);
@@ -163,17 +145,13 @@ export async function handleLogin(request, env) {
     sessionOptions,
   );
 
-  return redirect(next, {
+  return redirect("/", {
     "Set-Cookie": sessionCookie(sealed),
   });
 }
 
-export function handleLogout(request) {
-  if (request.method !== "POST") {
-    return methodNotAllowed();
-  }
-
-  return redirect("/", {
+export function handleLogout() {
+  return redirect("/login", {
     "Set-Cookie": expiredSessionCookie(),
   });
 }
