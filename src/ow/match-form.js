@@ -55,6 +55,7 @@ export function parseMatchForm(form, { heroes, maps, items }) {
     ? items.find((i) => String(i.id) === values.focus_item_id)
     : null;
   if (values.focus_item_id && !item) errors.focus_item_id = "unknown item";
+  else if (item && hero && !appliesTo(item, hero)) errors.focus_item_id = `doesn't apply to ${hero.name}`;
 
   const counted = Boolean(values.focus_correct || values.focus_total);
   const whole = (v) => (/^\d+$/.test(v) ? Number(v) : null);
@@ -88,6 +89,11 @@ export function parseMatchForm(form, { heroes, maps, items }) {
   };
 
   return { values, errors, row };
+}
+
+// An item applies to a hero if it's for that hero, that hero's role, or all heroes.
+export function appliesTo(item, hero) {
+  return item.hero_id === hero.id || item.role === hero.role || (!item.hero_id && !item.role);
 }
 
 // The focus item a hero's game most likely uses: one for that hero, then one
@@ -134,15 +140,25 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, acti
   const option = (value, label, selected) =>
     `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
 
-  const byHero = Object.fromEntries(
-    heroes.map((h) => [h.name, defaultItemFor(h.name, { heroes, items })?.id ?? ""]),
-  );
-  // Safe inside <script>: no "<" survives, so no "</script>" can appear.
-  const byHeroJson = JSON.stringify(byHero).replaceAll("<", "\\u003c");
-
-  const itemOptions = items.filter(
+  // Offer in-progress items (plus the game's own item when editing), only
+  // those that apply to the chosen hero. An unknown hero shows them all.
+  const offered = items.filter(
     (i) => i.status === "in_progress" || String(i.id) === values.focus_item_id,
   );
+  const hero = heroes.find((h) => key(h.name) === key(values.hero));
+  const itemOptions = offered.filter(
+    (i) => !hero || appliesTo(i, hero) || String(i.id) === values.focus_item_id,
+  );
+
+  // What the script needs to rebuild the list when the hero changes.
+  // Safe inside <script>: no "<" survives, so no "</script>" can appear.
+  const data = JSON.stringify({
+    heroes: Object.fromEntries(heroes.map((h) => [h.name.toLowerCase(), { id: h.id, role: h.role }])),
+    items: offered.map((i) => ({ id: String(i.id), label: i.short_name ?? i.title, hero_id: i.hero_id, role: i.role })),
+    defaults: Object.fromEntries(
+      heroes.map((h) => [h.name.toLowerCase(), String(defaultItemFor(h.name, { heroes, items })?.id ?? "")]),
+    ),
+  }).replaceAll("<", "\\u003c");
 
   return `
     <form method="post" action="${escapeHtml(action)}" class="ow-form match-form">
@@ -177,12 +193,24 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, acti
     <script>
       (() => {
         const form = document.querySelector(".match-form");
-        const byHero = ${byHeroJson};
+        const data = ${data};
+        const select = form.focus_item_id;
         let picked = ${autoItem ? "false" : "true"};
-        form.focus_item_id.addEventListener("change", () => { picked = true; });
-        form.hero.addEventListener("change", () => {
-          if (!picked && form.hero.value in byHero) form.focus_item_id.value = String(byHero[form.hero.value]);
-        });
+        select.addEventListener("change", () => { picked = true; });
+
+        // Rebuild the focus list for the hero; keep the choice if it still
+        // applies, otherwise fall back to the hero's usual item.
+        const refresh = () => {
+          const hero = data.heroes[form.hero.value.trim().toLowerCase()];
+          if (!hero) return;
+          const applies = (i) => i.hero_id === hero.id || i.role === hero.role || (!i.hero_id && !i.role);
+          const keep = select.value;
+          select.replaceChildren(new Option("no focus", ""), ...data.items.filter(applies).map((i) => new Option(i.label, i.id)));
+          const fallback = data.defaults[form.hero.value.trim().toLowerCase()] ?? "";
+          select.value = !picked ? fallback : [...select.options].some((o) => o.value === keep) ? keep : fallback;
+        };
+        form.hero.addEventListener("change", refresh);
+        form.hero.addEventListener("input", refresh);
         form.addEventListener("keydown", (e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit();
         });
