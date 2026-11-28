@@ -1,4 +1,3 @@
--- Formerly schema.sql. IF NOT EXISTS makes this a no-op on the live database.
 CREATE TABLE IF NOT EXISTS notes (
   id TEXT PRIMARY KEY,
   created_at INTEGER NOT NULL,

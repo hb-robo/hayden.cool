@@ -1,10 +1,6 @@
 # Personal notes
 1. How to run locally
-Put `ADMIN_PASSWORD=something` in `.dev.vars` (gitignored), then:
-`wrangler d1 migrations apply notes-db --local`
 `wrangler dev`
-
-Schema changes are numbered files in `migrations/` (`wrangler d1 migrations create notes-db <name>`). Tables are prefixed per section (`blog_`, `ow_`) because D1 is SQLite and has no schemas.
 
 2. Full first-time deployment to Cloudflare
 Install Wrangler and log in:
@@ -15,8 +11,8 @@ Create the D1 database:
 `wrangler d1 create notes-db`
 
 Paste the returned database_id into wrangler.toml.
-Create the tables remotely:
-`wrangler d1 migrations apply notes-db --remote`
+Create the notes table remotely:
+`wrangler d1 execute notes-db --file=./schema.sql --remote`
 
 Set the admin password:
 `wrangler secret put ADMIN_PASSWORD`

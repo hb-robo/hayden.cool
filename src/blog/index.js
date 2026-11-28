@@ -14,7 +14,7 @@ const SECTION = { name: "blog", href: "/blog" };
 
 async function getNotes(env) {
   const result = await env.DB.prepare(
-    "SELECT id, created_at, title, body FROM blog_notes ORDER BY created_at DESC, id DESC",
+    "SELECT id, created_at, title, body FROM notes ORDER BY created_at DESC, id DESC",
   ).all();
 
   return result.results;
@@ -22,7 +22,7 @@ async function getNotes(env) {
 
 async function getNote(env, id) {
   return env.DB.prepare(
-    "SELECT id, created_at, title, body FROM blog_notes WHERE id = ?",
+    "SELECT id, created_at, title, body FROM notes WHERE id = ?",
   )
     .bind(id)
     .first();
@@ -222,7 +222,7 @@ async function handleAdmin(request, env, url) {
     }
 
     await env.DB.prepare(
-      "INSERT INTO blog_notes (id, created_at, title, body) VALUES (?, ?, ?, ?)",
+      "INSERT INTO notes (id, created_at, title, body) VALUES (?, ?, ?, ?)",
     )
       .bind(
         crypto.randomUUID(),
@@ -246,7 +246,7 @@ async function handleAdmin(request, env, url) {
     }
 
     await env.DB.prepare(
-      "UPDATE blog_notes SET title = ?, body = ? WHERE id = ?",
+      "UPDATE notes SET title = ?, body = ? WHERE id = ?",
     )
       .bind(title || null, body, id)
       .run();
@@ -262,7 +262,7 @@ async function handleAdmin(request, env, url) {
       return new Response("Invalid note.", { status: 400 });
     }
 
-    await env.DB.prepare("DELETE FROM blog_notes WHERE id = ?").bind(id).run();
+    await env.DB.prepare("DELETE FROM notes WHERE id = ?").bind(id).run();
 
     return redirect("/blog/admin");
   }
