@@ -1,6 +1,6 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
-import { QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
+import { FLAG_LEGEND, QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 
 const MATCH_COLUMNS = `
   m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
@@ -29,7 +29,7 @@ function dayGroups(matches) {
 
   if (!days.length) return "";
 
-  return `
+  return `${matches.some((m) => !m.is_complete) ? FLAG_LEGEND : ""}
     <div class="scroll"><table class="games">${days
       .map(
         (day) => `
@@ -189,7 +189,7 @@ export async function renderMatch(env, id) {
     `${m.map}, ${m.played_on}`,
     `<h2>${m.played_on} ${weekday(m.played_on)} · ${escapeHtml(m.map)}</h2>
     <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
-    ${m.is_complete ? "" : `<p>${flag(m)} <span class="muted">left out of game stats until it has a ${missing(m).join(" and ")}</span></p>`}
+    ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${missing(m).join(" and ")}: left out of game stats until then</p>`}
 
     <h2>play differently</h2>
     ${m.note?.trim() ? `<div class="body">${renderBody(m.note)}</div>` : `<p class="muted">no note yet</p>`}
