@@ -11,3 +11,9 @@ run_worker_first = true
 binding = "DB"
 database_name = "notes-db"
 database_id = "77371c66-8d28-4dcf-bbbf-3d805bfcbe39"
+
+[[d1_databases]]
+binding = "OW_DB"
+database_name = "ow-db"
+database_id = "8ab9190d-0052-498c-b93d-291ea97508eb"
+migrations_dir = "migrations/ow"
