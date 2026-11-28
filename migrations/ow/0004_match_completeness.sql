@@ -1,5 +1,6 @@
--- Matches can be saved incomplete and filled in later; only complete ones
--- count toward metrics. Complete = a note, plus counts if a focus is set.
+-- Matches can be saved incomplete and filled in later. Complete = a note,
+-- plus counts if a focus is set. Game stats use complete matches only;
+-- practice-item stats use any match whose focus is counted.
 --
 -- Two changes to matches: the focus CHECK now also allows an item with no
 -- counts yet ("chosen, not counted"), and is_complete is a generated
