@@ -162,7 +162,7 @@ label {
 }
 
 .games td {
-  padding: .15rem 1rem .15rem 0;
+  padding: .15rem .75rem .15rem 0;
   white-space: nowrap;
 }
 
@@ -177,11 +177,12 @@ label {
 }
 
 .flag {
-  border: 1px solid #999;
   color: #666;
-  font-size: .85em;
-  padding: 0 .3em;
-  white-space: nowrap;
+  cursor: help;
+}
+
+.legend {
+  margin-bottom: 0;
 }
 
 .filters {

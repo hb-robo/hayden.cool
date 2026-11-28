@@ -24,10 +24,15 @@ export function missing(match) {
   return needs;
 }
 
+// One character so it fits the list column; the hover text and the game
+// page say exactly what's missing.
 export function flag(match) {
   if (match.is_complete) return "";
-  return `<span class="flag">needs ${missing(match).join(" + ")}</span>`;
+  const text = `needs ${missing(match).join(" + ")}`;
+  return `<span class="flag" role="img" aria-label="${text}" title="${text}">○</span>`;
 }
+
+export const FLAG_LEGEND = `<p class="muted legend"><span class="flag">○</span> needs a note (or focus counts)</p>`;
 
 export function ratio(match) {
   return match.focus_total === null || match.focus_total === undefined
