@@ -105,10 +105,19 @@ async function handleImport(request, env) {
   await db.batch(statements);
 
   const days = new Set(plan.matches.map((m) => m.playedOn)).size;
+  const incomplete = await db.prepare(
+    `SELECT m.played_on, mp.name AS map, h.name AS hero
+     FROM matches m JOIN maps mp ON mp.id = m.map_id JOIN heroes h ON h.id = m.main_hero_id
+     WHERE NOT m.is_complete ORDER BY m.played_on, m.id`,
+  ).all();
 
   return page(
     "import",
     `<p>Imported ${plan.items.length} practice items and ${plan.matches.length} games across ${days} days.</p>
+    ${incomplete.results.length
+      ? `<p>${incomplete.results.length} games are incomplete and won't count toward stats until they have a note (and counts, if they have a focus):</p>
+    ${list(incomplete.results.map((m) => `${m.played_on}, ${m.map}, ${m.hero}`))}`
+      : ""}
     ${plan.warnings.length ? `<p class="muted">Notes:</p>${list(plan.warnings)}` : ""}
     <p><a href="/ow">back to ow</a></p>`,
   );

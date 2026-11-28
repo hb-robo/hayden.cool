@@ -172,23 +172,18 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
     let focus = null;
 
     if (itemTitle) {
-      let correct = parseCount(correctText);
-      let total = parseCount(totalText);
-
-      // An item picked but never counted: keep it as the focus with 0/0,
-      // which adds nothing to any ratio.
-      if (!correctText && !totalText) {
-        correct = 0;
-        total = 0;
-        warnings.push(`${at}: "${itemTitle}" has no Correct/Total, imported as 0/0; edit it on the site`);
-      }
+      const counted = Boolean(correctText || totalText);
+      const correct = counted ? parseCount(correctText) : null;
+      const total = counted ? parseCount(totalText) : null;
 
       if (!itemTitles.has(key(itemTitle))) {
         errors.push(`${at}: item "${itemTitle}" is not in the practice items file`);
       }
-      if (correct === null || total === null) {
+      // No counts at all is fine (the match imports as incomplete); one
+      // count, or a non-number, is a typo.
+      if (counted && (correct === null || total === null)) {
         errors.push(`${at}: Correct and Total must be whole numbers`);
-      } else if (correct > total) {
+      } else if (counted && correct > total) {
         errors.push(`${at}: Correct (${correct}) is more than Total (${total})`);
       }
 
@@ -198,9 +193,6 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
     }
 
     const note = noteCol === -1 ? "" : (r[noteCol] ?? "").trim();
-    if (!note && !itemTitle) {
-      warnings.push(`${at}: no note and no focus item, edit it on the site`);
-    }
 
     matches.push({
       row: i + 1,
