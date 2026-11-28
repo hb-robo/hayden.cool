@@ -148,3 +148,64 @@ label {
   gap: .75rem;
   margin-top: .75rem;
 }
+
+/* ow */
+
+/* Narrow screens scroll the table sideways instead of squeezing it. */
+.scroll {
+  overflow-x: auto;
+}
+
+.games {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.games td {
+  padding: .15rem 1rem .15rem 0;
+  white-space: nowrap;
+}
+
+.games td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+
+.games tr.day th {
+  padding: 2rem 0 .5rem;
+  text-align: left;
+}
+
+.flag {
+  border: 1px solid #999;
+  color: #666;
+  font-size: .85em;
+  padding: 0 .3em;
+  white-space: nowrap;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  align-items: center;
+}
+
+.filters label {
+  display: inline;
+  margin: 0;
+}
+
+select,
+input[type="date"] {
+  border: 1px solid #999;
+  border-radius: 0;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  padding: .3rem;
+}
+
+.item {
+  margin-bottom: 1rem;
+}
