@@ -34,3 +34,21 @@ export function ratio(match) {
     ? ""
     : `${match.focus_correct}/${match.focus_total}`;
 }
+
+// The focus column in lists: short name, percent, and a check when the
+// game met the item's goal. The check compares the exact ratio in integers
+// (correct * 100 >= goal * total) so 79.5% never rounds up to a pass at 80%.
+export function focusLabel(match) {
+  if (!match.focus_item_id) return "";
+
+  const title = match.focus_title;
+  const name = escapeHtml(match.focus_short ?? (title.length > 14 ? `${title.slice(0, 13)}…` : title));
+
+  if (match.focus_total === null) return name;
+  if (match.focus_total === 0) return `${name} –`;
+
+  const pct = Math.round((100 * match.focus_correct) / match.focus_total);
+  const met = match.focus_correct * 100 >= match.focus_goal * match.focus_total;
+
+  return `${name} ${pct}%${met ? " ✓" : ""}`;
+}

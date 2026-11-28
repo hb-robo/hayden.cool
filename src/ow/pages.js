@@ -1,12 +1,12 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
-import { QUEUES, flag, missing, notFound, page, ratio } from "./view.js";
+import { QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 
 const MATCH_COLUMNS = `
   m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
   m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.is_complete,
   mp.name AS map, mp.mode_type, h.name AS hero, h.role,
-  p.title AS focus_title`;
+  p.title AS focus_title, p.short_name AS focus_short, p.goal_pct AS focus_goal`;
 
 const MATCH_FROM = `
   FROM matches m
@@ -41,7 +41,7 @@ function dayGroups(matches) {
           <td><a href="/ow/matches/${m.id}">${escapeHtml(m.map)}</a></td>
           <td>${escapeHtml(m.hero)}</td>
           <td>${QUEUES[m.queue]}</td>
-          <td>${ratio(m)}</td>
+          <td>${focusLabel(m)}</td>
           <td>${flag(m)}</td>
         </tr>`,
           )
@@ -203,7 +203,7 @@ export async function renderMatch(env, id) {
 
 export async function renderItems(env) {
   const items = await env.OW_DB.prepare(
-    `SELECT p.title, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
+    `SELECT p.title, p.short_name, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
      FROM practice_items p LEFT JOIN heroes h ON h.id = p.hero_id
      ORDER BY p.status = 'complete', p.id`,
   ).all();
@@ -215,7 +215,7 @@ export async function renderItems(env) {
         (i) => `
     <section class="item">
       <strong>${escapeHtml(i.title)}</strong>
-      <div class="muted">${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${i.status === "complete" ? "complete" : "in progress"}</div>
+      <div class="muted">${i.short_name ? `${escapeHtml(i.short_name)} · ` : ""}${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${i.status === "complete" ? "complete" : "in progress"}</div>
     </section>`,
       )
       .join("") || `<p class="muted">no practice items yet.</p>`,
