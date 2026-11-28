@@ -137,11 +137,12 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
 
   for (let i = header.index + 1; i < rows.length; i++) {
     const r = rows[i];
-    const at = `game data row ${i + 1}`;
     const cell = (name) => (r[col(name)] ?? "").trim();
 
     // The template pre-fills thousands of empty rows with FALSE checkboxes.
     if (!cell("Date") && !cell("Map") && !cell("Main Hero")) continue;
+
+    const at = `game data row ${i + 1} (${[cell("Date"), cell("Map"), cell("Main Hero")].join(", ")})`;
 
     const playedOn = parseDate(cell("Date"));
     if (!playedOn) errors.push(`${at}: bad date "${cell("Date")}"`);
@@ -179,7 +180,7 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
       if (!correctText && !totalText) {
         correct = 0;
         total = 0;
-        warnings.push(`${at}: "${itemTitle}" has no Correct/Total, imported as 0/0`);
+        warnings.push(`${at}: "${itemTitle}" has no Correct/Total, imported as 0/0; edit it on the site`);
       }
 
       if (!itemTitles.has(key(itemTitle))) {
@@ -196,6 +197,11 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
       errors.push(`${at}: Correct, Total or Notes filled in without an Item`);
     }
 
+    const note = noteCol === -1 ? "" : (r[noteCol] ?? "").trim();
+    if (!note && !itemTitle) {
+      warnings.push(`${at}: no note and no focus item, edit it on the site`);
+    }
+
     matches.push({
       row: i + 1,
       playedOn,
@@ -203,7 +209,7 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
       heroId: hero?.id,
       queue,
       stackSize: stacked ? 2 : 1,
-      note: noteCol === -1 ? null : (r[noteCol] ?? "").trim() || null,
+      note: note || null,
       focus,
     });
   }
