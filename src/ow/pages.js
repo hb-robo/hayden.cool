@@ -1,6 +1,6 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
-import { FLAG_LEGEND, QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
+import { FLAG_LEGEND, QUEUES, andList, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 import { today } from "./match-form.js";
 import { scheduleItem } from "./schedule.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
@@ -115,7 +115,7 @@ export async function renderHome(request, env, url) {
   }
 
   const incomplete = totals.incomplete
-    ? ` · <a href="/ow/matches?incomplete=1">${totals.incomplete} need a note</a>`
+    ? ` · <a href="/ow/matches?incomplete=1">${totals.incomplete} incomplete</a>`
     : "";
 
   return page(
@@ -203,7 +203,7 @@ export async function renderMatches(env, url) {
         .map(([value, label]) => option(value, label, value === f.queue)).join("")}</select>
       <input type="date" name="from" value="${f.from}" aria-label="from">
       <input type="date" name="to" value="${f.to}" aria-label="to">
-      <label><input type="checkbox" name="incomplete" value="1"${f.incomplete ? " checked" : ""}> needs a note</label>
+      <label><input type="checkbox" name="incomplete" value="1"${f.incomplete ? " checked" : ""}> incomplete</label>
       <button type="submit">filter</button> <a href="/ow/matches">clear</a>
     </form>`;
 
@@ -235,7 +235,7 @@ export async function renderMatch(request, env, id) {
     `${m.map}, ${m.played_on}`,
     `<h2>${m.played_on} ${weekday(m.played_on)} · ${escapeHtml(m.map)}</h2>
     <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
-    ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${missing(m).join(" and ")}: left out of game stats until then</p>`}
+    ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${andList(missing(m))}: left out of game stats until then</p>`}
 
     <h2>play differently</h2>
     ${m.note?.trim() ? `<div class="body">${renderBody(m.note)}</div>` : `<p class="muted">no note yet</p>`}
