@@ -105,7 +105,7 @@ async function handleImport(request, env) {
     "import",
     `<p>Imported ${plan.items.length} practice items and ${plan.matches.length} games across ${days} days.</p>
     ${incomplete.results.length
-      ? `<p>${incomplete.results.length} games still need a note (and counts, if they have a focus). They're left out of game stats until then; any focus counts they have already count toward their practice item:</p>
+      ? `<p>${incomplete.results.length} games are incomplete (missing a note, focus counts or a result). They're left out of game stats until then; any focus counts they have already count toward their practice item:</p>
     ${list(incomplete.results.map((m) => `${m.played_on}, ${m.map}, ${m.hero}`))}`
       : ""}
     ${plan.warnings.length ? `<p class="muted">Notes:</p>${list(plan.warnings)}` : ""}

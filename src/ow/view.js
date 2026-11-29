@@ -16,13 +16,18 @@ export const list = (lines) =>
 
 export const QUEUES = { comp_5v5: "5v5", comp_6v6: "6v6", qp: "qp" };
 
-// What an incomplete match is missing, mirroring is_complete in 0004.
+// What an incomplete match is missing, mirroring is_complete in 0007.
 export function missing(match) {
   const needs = [];
   if (!match.note?.trim()) needs.push("note");
   if (match.focus_item_id && match.focus_total === null) needs.push("counts");
+  if (!match.result) needs.push("result");
   return needs;
 }
+
+// "note", "note and result", "note, counts and result".
+export const andList = (words) =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
 // One character so it fits the list column; the hover text and the game
 // page say exactly what's missing.
@@ -32,7 +37,7 @@ export function flag(match) {
   return `<span class="flag" role="img" aria-label="${text}" title="${text}">○</span>`;
 }
 
-export const FLAG_LEGEND = `<p class="muted legend"><span class="flag">○</span> needs a note (or focus counts)</p>`;
+export const FLAG_LEGEND = `<p class="muted legend"><span class="flag">○</span> incomplete: needs a note, focus counts or a result</p>`;
 
 export function ratio(match) {
   return match.focus_total === null || match.focus_total === undefined
