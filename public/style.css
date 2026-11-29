@@ -258,4 +258,11 @@ input.narrow {
   font-weight: 400;
   padding-right: 1rem;
   text-align: left;
+  white-space: nowrap;
+}
+
+/* Last column's numbers are right-aligned; keep its header over them. */
+.games tr.head th:last-child {
+  padding-right: 0;
+  text-align: right;
 }
