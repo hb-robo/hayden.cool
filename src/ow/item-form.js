@@ -18,8 +18,6 @@ export function itemToValues(item) {
     scope: scopeValue(item),
     direction: s(item.direction),
     goal_pct: s(item.goal_pct),
-    min_attempts: s(item.min_attempts),
-    status: s(item.status),
     success_def: s(item.success_def),
     failure_def: s(item.failure_def),
   };
@@ -31,8 +29,6 @@ export const NEW_ITEM = {
   scope: "all",
   direction: "decrease",
   goal_pct: "75",
-  min_attempts: "10",
-  status: "in_progress",
   success_def: "",
   failure_def: "",
 };
@@ -48,8 +44,6 @@ export function parseItemForm(form, { heroes, items, id = null }) {
     scope: field("scope"),
     direction: field("direction"),
     goal_pct: field("goal_pct"),
-    min_attempts: field("min_attempts"),
-    status: field("status"),
     success_def: String(form.get("success_def") ?? ""),
     failure_def: String(form.get("failure_def") ?? ""),
   };
@@ -81,10 +75,6 @@ export function parseItemForm(form, { heroes, items, id = null }) {
   const goal = Number(values.goal_pct);
   if (!Number.isInteger(goal) || goal < 1 || goal > 100) errors.goal_pct = "1 to 100";
 
-  const min = Number(values.min_attempts);
-  if (!Number.isInteger(min) || min < 1) errors.min_attempts = "at least 1";
-
-  if (!["in_progress", "complete"].includes(values.status)) errors.status = "in progress or complete";
 
   const row = {
     title: values.title,
@@ -95,8 +85,6 @@ export function parseItemForm(form, { heroes, items, id = null }) {
     failure_def: values.failure_def.trim() ? values.failure_def : null,
     direction: values.direction,
     goal_pct: goal,
-    min_attempts: min,
-    status: values.status,
   };
 
   return { values, errors, row };
@@ -134,8 +122,6 @@ export function renderItemForm({ values, errors = {}, heroes, action, submit }) 
       <div class="row">
         <label><select name="direction">${option("decrease", "break a habit", values.direction === "decrease")}${option("increase", "build a habit", values.direction === "increase")}</select></label>${err(errors, "direction")}
         <label>goal % <input type="number" name="goal_pct" min="1" max="100" value="${v("goal_pct")}" class="narrow"></label>${err(errors, "goal_pct")}
-        <label>min attempts <input type="number" name="min_attempts" min="1" value="${v("min_attempts")}" class="narrow"></label>${err(errors, "min_attempts")}
-        <label><select name="status">${option("in_progress", "in progress", values.status === "in_progress")}${option("complete", "complete", values.status === "complete")}</select></label>${err(errors, "status")}
       </div>
 
       <label for="if-success">what counts as a success</label>
