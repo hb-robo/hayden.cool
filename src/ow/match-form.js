@@ -96,19 +96,12 @@ export function appliesTo(item, hero) {
   return item.hero_id === hero.id || item.role === hero.role || (!item.hero_id && !item.role);
 }
 
-// The focus item a hero's game most likely uses: one for that hero, then one
-// for its role, then one for all heroes. In-progress items only.
-export function defaultItemFor(heroName, { heroes, items }) {
+// The focus item a hero's game most likely uses: the first one that applies
+// to the hero in practice order (due, most overdue first, then learning).
+export function defaultItemFor(heroName, { heroes, practice }) {
   const hero = heroes.find((h) => key(h.name) === key(heroName));
   if (!hero) return null;
-
-  const active = items.filter((i) => i.status === "in_progress");
-  return (
-    active.find((i) => i.hero_id === hero.id) ??
-    active.find((i) => i.role === hero.role) ??
-    active.find((i) => !i.hero_id && !i.role) ??
-    null
-  );
+  return practice.find((i) => appliesTo(i, hero)) ?? null;
 }
 
 // Values for a match row (from the database) in form shape.
@@ -135,16 +128,19 @@ const err = (errors, name) =>
 // Keyboard order follows the fields; Enter saves from any single-line field,
 // Ctrl/Cmd+Enter from a text area. `autoItem` lets the hero preselect the
 // focus item until the item is changed by hand (on for new games only).
-export function renderMatchForm({ values, errors = {}, heroes, maps, items, action, submit, autoItem }) {
+// `practice` is the items to practice now, in order (see practiceOrder);
+// `schedules` maps item id to its schedule state.
+export function renderMatchForm({ values, errors = {}, heroes, maps, items, practice, schedules, action, submit, autoItem }) {
   const v = (name) => escapeHtml(values[name] ?? "");
   const option = (value, label, selected) =>
     `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  const itemLabel = (i) =>
+    `${i.short_name ?? i.title}${schedules.get(i.id)?.status === "due" ? " (due)" : ""}`;
 
-  // Offer in-progress items (plus the game's own item when editing), only
-  // those that apply to the chosen hero. An unknown hero shows them all.
-  const offered = items.filter(
-    (i) => i.status === "in_progress" || String(i.id) === values.focus_item_id,
-  );
+  // Offer the items to practice now (plus the game's own item when editing),
+  // only those that apply to the chosen hero. An unknown hero shows them all.
+  const own = items.find((i) => String(i.id) === values.focus_item_id);
+  const offered = own && !practice.includes(own) ? [...practice, own] : practice;
   const hero = heroes.find((h) => key(h.name) === key(values.hero));
   const itemOptions = offered.filter(
     (i) => !hero || appliesTo(i, hero) || String(i.id) === values.focus_item_id,
@@ -154,9 +150,9 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, acti
   // Safe inside <script>: no "<" survives, so no "</script>" can appear.
   const data = JSON.stringify({
     heroes: Object.fromEntries(heroes.map((h) => [h.name.toLowerCase(), { id: h.id, role: h.role }])),
-    items: offered.map((i) => ({ id: String(i.id), label: i.short_name ?? i.title, hero_id: i.hero_id, role: i.role })),
+    items: offered.map((i) => ({ id: String(i.id), label: itemLabel(i), hero_id: i.hero_id, role: i.role })),
     defaults: Object.fromEntries(
-      heroes.map((h) => [h.name.toLowerCase(), String(defaultItemFor(h.name, { heroes, items })?.id ?? "")]),
+      heroes.map((h) => [h.name.toLowerCase(), String(defaultItemFor(h.name, { heroes, practice })?.id ?? "")]),
     ),
   }).replaceAll("<", "\\u003c");
 
@@ -179,7 +175,7 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, acti
 
       <div class="row">
         <label>focus <select name="focus_item_id">${option("", "no focus", !values.focus_item_id)}${itemOptions
-          .map((i) => option(i.id, i.short_name ?? i.title, String(i.id) === values.focus_item_id)).join("")}</select></label>${err(errors, "focus_item_id")}
+          .map((i) => option(i.id, itemLabel(i), String(i.id) === values.focus_item_id)).join("")}</select></label>${err(errors, "focus_item_id")}
         <label>correct <input type="number" name="focus_correct" min="0" value="${v("focus_correct")}" class="narrow"></label>
         <label>total <input type="number" name="focus_total" min="0" value="${v("focus_total")}" class="narrow"></label>${err(errors, "focus_total")}
       </div>

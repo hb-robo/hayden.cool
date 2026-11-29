@@ -8,6 +8,7 @@ import {
   today,
 } from "./match-form.js";
 import { NEW_ITEM, itemToValues, parseItemForm, renderItemForm } from "./item-form.js";
+import { loadSchedules, practiceOrder } from "./schedules.js";
 import { notFound, page } from "./view.js";
 
 const COLUMNS = `played_on, map_id, queue, stack_size, main_hero_id, result, note,
@@ -18,10 +19,17 @@ async function lookups(db) {
     db.prepare("SELECT id, name, role FROM heroes ORDER BY name").all(),
     db.prepare("SELECT id, name FROM maps ORDER BY name").all(),
     db.prepare(
-      "SELECT id, title, short_name, hero_id, role, status FROM practice_items ORDER BY id",
+      "SELECT id, title, short_name, hero_id, role, goal_pct FROM practice_items ORDER BY id",
     ).all(),
   ]);
-  return { heroes: heroes.results, maps: maps.results, items: items.results };
+  const schedules = await loadSchedules(db, items.results);
+  return {
+    heroes: heroes.results,
+    maps: maps.results,
+    items: items.results,
+    schedules,
+    practice: practiceOrder(items.results, schedules),
+  };
 }
 
 const bindRow = (row) => [
@@ -126,11 +134,11 @@ export async function deleteMatch(request, env, id) {
 }
 
 const ITEM_COLUMNS = `title, short_name, hero_id, role, success_def, failure_def,
-  direction, goal_pct, min_attempts, status`;
+  direction, goal_pct`;
 
 const bindItem = (row) => [
   row.title, row.short_name, row.hero_id, row.role, row.success_def, row.failure_def,
-  row.direction, row.goal_pct, row.min_attempts, row.status,
+  row.direction, row.goal_pct,
 ];
 
 // GET shows the form; POST validates and saves. `id` is null for a new item.
@@ -166,12 +174,11 @@ export async function saveItem(request, env, id = null) {
   if (existing) {
     await db.prepare(
       `UPDATE practice_items SET title = ?, short_name = ?, hero_id = ?, role = ?,
-         success_def = ?, failure_def = ?, direction = ?, goal_pct = ?,
-         min_attempts = ?, status = ? WHERE id = ?`,
+         success_def = ?, failure_def = ?, direction = ?, goal_pct = ? WHERE id = ?`,
     ).bind(...bindItem(row), id).run();
   } else {
     await db.prepare(
-      `INSERT INTO practice_items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO practice_items (${ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(...bindItem(row)).run();
   }
 

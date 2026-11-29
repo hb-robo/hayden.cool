@@ -50,11 +50,11 @@ function parseCount(value) {
 function parseItems(text, heroesByName, errors) {
   const rows = parseCsv(text);
   const header = findHeader(rows, [
-    "Practice Item", "Applies To", "Goal Direction", "Goal Success Rate (%)", "Status",
+    "Practice Item", "Applies To", "Goal Direction", "Goal Success Rate (%)",
   ]);
 
   if (!header) {
-    errors.push("practice items: no header row with Practice Item, Applies To, Goal Direction, Goal Success Rate (%), Status");
+    errors.push("practice items: no header row with Practice Item, Applies To, Goal Direction, Goal Success Rate (%)");
     return [];
   }
 
@@ -100,11 +100,6 @@ function parseItems(text, heroesByName, errors) {
       errors.push(`${at}: goal must be 1–100%, got "${r[col("Goal Success Rate (%)")]}"`);
     }
 
-    const statusText = key(r[col("Status")]);
-    const status = statusText === "complete" ? "complete"
-      : statusText === "in progress" || statusText === "" ? "in_progress" : null;
-    if (!status) errors.push(`${at}: unknown status "${r[col("Status")]}"`);
-
     items.push({
       title,
       heroId,
@@ -113,7 +108,6 @@ function parseItems(text, heroesByName, errors) {
       failureDef: failure === -1 ? null : (r[failure] ?? "").trim() || null,
       direction,
       goal,
-      status,
     });
   }
 

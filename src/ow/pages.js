@@ -1,7 +1,24 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
 import { FLAG_LEGEND, QUEUES, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
+import { today } from "./match-form.js";
+import { scheduleItem } from "./schedule.js";
+import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
+
+const RECENT_DAYS = 14;
+
+async function itemsWithSchedules(db) {
+  const items = (await db.prepare(
+    `SELECT p.id, p.title, p.short_name, p.hero_id, p.role, p.direction, p.goal_pct,
+       h.name AS hero
+     FROM practice_items p LEFT JOIN heroes h ON h.id = p.hero_id ORDER BY p.id`,
+  ).all()).results;
+  const schedules = await loadSchedules(db, items);
+  return { items, schedules, practice: practiceOrder(items, schedules) };
+}
+
+const itemName = (i) => escapeHtml(i.short_name ?? i.title);
 
 const MATCH_COLUMNS = `
   m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
@@ -75,7 +92,7 @@ export async function renderHome(request, env, url) {
   const db = env.OW_DB;
   const admin = await isAuthenticated(request, env);
   const logForm = admin ? `${await savedLine(db, url)}${await newMatchForm(env)}` : "";
-  const [totals, recent, items] = await Promise.all([
+  const [totals, recent, recentHeroes, { practice, schedules }] = await Promise.all([
     db.prepare(
       `SELECT count(*) AS games, count(DISTINCT played_on) AS days,
          coalesce(sum(NOT is_complete), 0) AS incomplete FROM matches`,
@@ -87,10 +104,9 @@ export async function renderHome(request, env, url) {
        ORDER BY m.played_on DESC, m.id DESC`,
     ).all(),
     db.prepare(
-      `SELECT p.title, p.role, h.name AS hero FROM practice_items p
-       LEFT JOIN heroes h ON h.id = p.hero_id
-       WHERE p.status = 'in_progress' ORDER BY p.id`,
-    ).all(),
+      "SELECT DISTINCT main_hero_id AS id FROM matches WHERE played_on >= date(?, ?)",
+    ).bind(today(), `-${RECENT_DAYS} days`).all(),
+    itemsWithSchedules(db),
   ]);
 
   if (!totals.games) {
@@ -107,15 +123,28 @@ export async function renderHome(request, env, url) {
     `${logForm}
     <p>${totals.games} games over ${totals.days} play days${incomplete}</p>
 
-    <h2>practicing</h2>
-    <ul>${items.results
-      .map((i) => `<li>${escapeHtml(i.title)} <span class="muted">· ${escapeHtml(scopeLabel(i))}</span></li>`)
-      .join("")}</ul>
+    ${practicingList(practice, schedules, new Set(recentHeroes.results.map((h) => h.id)))}
     <p><a href="/ow/items">all practice items</a></p>
 
     ${dayGroups(recent.results)}
     <p><a href="/ow/matches">all games</a></p>`,
   );
+}
+
+// Items to practice now. Hero items for heroes not played in the last
+// RECENT_DAYS days wait out of sight: they come up when that hero is picked.
+function practicingList(practice, schedules, recentHeroIds) {
+  const shown = practice.filter((i) => !i.hero_id || recentHeroIds.has(i.hero_id));
+  const waiting = practice.length - shown.length;
+
+  return `
+    <h2>practicing</h2>
+    ${shown.length
+      ? `<ul>${shown
+        .map((i) => `<li><a href="/ow/items/${i.id}">${itemName(i)}</a> <span class="muted">· ${escapeHtml(scopeLabel(i))} · ${escapeHtml(stateLabel(schedules.get(i.id)))}</span></li>`)
+        .join("")}</ul>`
+      : `<p class="muted">nothing to practice right now.</p>`}
+    ${waiting ? `<p class="muted">${waiting} more for heroes you haven't played in ${RECENT_DAYS} days</p>` : ""}`;
 }
 
 // Filters come from the query string; anything malformed is ignored.
@@ -220,25 +249,92 @@ export async function renderMatch(request, env, id) {
 
 export async function renderItems(request, env) {
   const admin = await isAuthenticated(request, env);
-  const items = await env.OW_DB.prepare(
-    `SELECT p.id, p.title, p.short_name, p.role, p.direction, p.goal_pct, p.status, h.name AS hero
-     FROM practice_items p LEFT JOIN heroes h ON h.id = p.hero_id
-     ORDER BY p.status = 'complete', p.id`,
-  ).all();
+  const { items, schedules, practice } = await itemsWithSchedules(env.OW_DB);
+  const scheduled = items
+    .filter((i) => schedules.get(i.id).status === "scheduled")
+    .sort((a, b) => schedules.get(a.id).due.localeCompare(schedules.get(b.id).due));
 
-  const list = items.results
-    .map(
-      (i) => `
+  const entry = (i) => `
     <section class="item">
-      <strong>${escapeHtml(i.title)}</strong>${admin ? ` <a href="/ow/items/${i.id}/edit" class="muted">edit</a>` : ""}
-      <div class="muted">${i.short_name ? `${escapeHtml(i.short_name)} · ` : ""}${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${i.status === "complete" ? "complete" : "in progress"}</div>
-    </section>`,
-    )
-    .join("");
+      <a href="/ow/items/${i.id}"><strong>${escapeHtml(i.title)}</strong></a>${admin ? ` <a href="/ow/items/${i.id}/edit" class="muted">edit</a>` : ""}
+      <div class="muted">${i.short_name ? `${escapeHtml(i.short_name)} · ` : ""}${escapeHtml(scopeLabel(i))} · ${i.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${i.goal_pct}% · ${escapeHtml(stateLabel(schedules.get(i.id)))}</div>
+    </section>`;
 
   return page(
     "practice items",
-    `${list || `<p class="muted">no practice items yet.</p>`}
+    `${items.length ? "" : `<p class="muted">no practice items yet.</p>`}
+    ${practice.length ? `<h2>practicing</h2>${practice.map(entry).join("")}` : ""}
+    ${scheduled.length ? `<h2>scheduled</h2>${scheduled.map(entry).join("")}` : ""}
     ${admin ? `<p><a href="/ow/items/new">new practice item</a></p>` : ""}`,
+  );
+}
+
+const EVENTS = { learned: "learned", easy: "review: easy", good: "review: good", hard: "review: hard", lapse: "review: lapse" };
+
+export async function renderItem(request, env, id) {
+  const db = env.OW_DB;
+  const item = await db.prepare(
+    `SELECT p.*, h.name AS hero FROM practice_items p
+     LEFT JOIN heroes h ON h.id = p.hero_id WHERE p.id = ?`,
+  ).bind(id).first();
+  if (!item) return notFound();
+
+  const games = (await db.prepare(
+    `SELECT played_on, focus_correct AS correct, focus_total AS total FROM matches
+     WHERE focus_item_id = ? AND focus_total IS NOT NULL ORDER BY played_on, id`,
+  ).bind(id).all()).results;
+  const state = scheduleItem(item, games, today());
+
+  // One row per play day with counted attempts; 2-day % pools it with the
+  // previous such day, as learning does.
+  const days = [];
+  for (const g of games.filter((x) => x.total > 0)) {
+    if (days.at(-1)?.date !== g.played_on) days.push({ date: g.played_on, games: 0, correct: 0, total: 0 });
+    Object.assign(days.at(-1), {
+      games: days.at(-1).games + 1,
+      correct: days.at(-1).correct + g.correct,
+      total: days.at(-1).total + g.total,
+    });
+  }
+  const pct = (c, t) => `${Math.round((100 * c) / t)}%`;
+  const events = new Map(state.history.map((h) => [h.date, h]));
+
+  const rows = days.map((d, n) => {
+    const prev = days[n - 1];
+    const event = events.get(d.date);
+    return `
+      <tr>
+        <td>${d.date}</td>
+        <td>${d.games}</td>
+        <td>${d.correct}/${d.total}</td>
+        <td>${pct(d.correct, d.total)}</td>
+        <td>${prev ? pct(d.correct + prev.correct, d.total + prev.total) : ""}</td>
+        <td>${event ? `${EVENTS[event.event]}${event.interval ? ` → ${event.interval}d` : ""}` : ""}</td>
+      </tr>`;
+  }).join("");
+
+  const status = {
+    learning: "learning: needs 2 play days at the goal, at least 5 games between them",
+    due: `review due${state.overdue ? ` (${state.overdue} ${state.overdue === 1 ? "day" : "days"} over)` : ""}: the next game with this focus counts`,
+    scheduled: `next review ${state.due} (${state.interval}-day interval${state.mature ? ", mature" : ""})`,
+  }[state.status];
+
+  const admin = await isAuthenticated(request, env);
+
+  return page(
+    item.short_name ?? "practice item",
+    `<h2>${escapeHtml(item.title)}</h2>
+    <p class="muted">${escapeHtml(scopeLabel(item))} · ${item.direction === "decrease" ? "break a habit" : "build a habit"} · goal ${item.goal_pct}%</p>
+    <p>${escapeHtml(status)}</p>
+    ${item.success_def ? `<p><span class="muted">success:</span> ${escapeHtml(item.success_def)}</p>` : ""}
+    ${item.failure_def ? `<p><span class="muted">failure:</span> ${escapeHtml(item.failure_def)}</p>` : ""}
+
+    ${days.length
+      ? `<div class="scroll"><table class="games">
+      <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th></th></tr>${rows}
+    </table></div>`
+      : `<p class="muted">no counted games yet.</p>`}
+
+    <p>${admin ? `<a href="/ow/items/${item.id}/edit">edit</a> · ` : ""}<a href="/ow/items">all practice items</a></p>`,
   );
 }

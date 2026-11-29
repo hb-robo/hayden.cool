@@ -1,6 +1,6 @@
 import { requireAdmin } from "../shared/auth.js";
 import { planImport } from "./import.js";
-import { renderHome, renderItems, renderMatch, renderMatches } from "./pages.js";
+import { renderHome, renderItem, renderItems, renderMatch, renderMatches } from "./pages.js";
 import { createMatch, deleteMatch, editMatch, saveItem } from "./write.js";
 import { list, notFound, page } from "./view.js";
 
@@ -70,11 +70,11 @@ async function handleImport(request, env) {
     ...plan.items.map((item) =>
       db.prepare(
         `INSERT INTO practice_items
-           (title, hero_id, role, success_def, failure_def, direction, goal_pct, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (title, hero_id, role, success_def, failure_def, direction, goal_pct)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         item.title, item.heroId, item.role, item.successDef, item.failureDef,
-        item.direction, item.goal, item.status,
+        item.direction, item.goal,
       ),
     ),
     ...plan.matches.map((m) =>
@@ -142,6 +142,9 @@ export async function handleOw(request, env, url) {
   if (path === "/ow/items") return renderItems(request, env);
   if (id && !action) return renderMatch(request, env, Number(id));
   if (id && action === "edit") return editMatch(request, env, Number(id));
+
+  const itemPage = path.match(/^\/ow\/items\/(\d+)$/)?.[1];
+  if (itemPage) return renderItem(request, env, Number(itemPage));
 
   return notFound();
 }

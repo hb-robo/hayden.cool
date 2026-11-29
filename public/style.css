@@ -252,3 +252,10 @@ input.narrow {
 .ow-form .row input.short {
   width: 10em;
 }
+
+.games tr.head th {
+  color: #666;
+  font-weight: 400;
+  padding-right: 1rem;
+  text-align: left;
+}
