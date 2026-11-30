@@ -20,7 +20,7 @@ export async function renderStats(env, url) {
   const [games, seasons] = await Promise.all([
     db.prepare(
       `SELECT m.played_on, m.queue, m.stack_size, m.result, m.is_complete,
-         h.name AS hero, h.role, mp.name AS map, mp.mode_type
+         h.name AS hero, h.role, mp.id AS map_id, mp.name AS map, mp.mode_type
        FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id
        ORDER BY m.played_on, m.id`,
     ).all().then((r) => r.results),
@@ -67,6 +67,7 @@ export async function renderStats(env, url) {
   const section = (title, rows, label = (r) => escapeHtml(r.key)) => rows.length ? `
       <tr class="day"><th colspan="5">${title}</th></tr>
       ${rows.map((r) => `<tr><td>${label(r)}</td><td class="num">${r.games}</td><td class="num">${pct(r.share)}</td><td class="num">${record(r)}</td><td class="num">${pct(r.winRate)}</td></tr>`).join("")}` : "";
+  const mapIds = new Map(games.map((g) => [g.map, g.map_id]));
   const roleOf = new Map(counted.map((g) => [g.hero, g.role.toLowerCase()]));
 
   const filters = `
@@ -119,7 +120,7 @@ export async function renderStats(env, url) {
       ${queue ? "" : section("queue", breakdown(counted, (g) => QUEUES[g.queue]))}
       ${section("group", breakdown(counted, (g) => (g.stack_size === 1 ? "solo" : `stack of ${g.stack_size}`)))}
       ${section("mode", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
-      ${section("map", breakdown(counted, (g) => g.map))}
+      ${section("map", breakdown(counted, (g) => g.map), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
     </table></div>
     <p class="muted">win % leaves out draws.</p>` : ""}
 
