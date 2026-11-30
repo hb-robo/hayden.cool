@@ -12,6 +12,10 @@ const option = (value, label, selected) =>
   `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
 const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v : "");
 
+// Highest win % first; then more games; no win or loss yet goes last.
+const byWinRate = (rows) => [...rows].sort((a, b) =>
+  (b.winRate ?? -1) - (a.winRate ?? -1) || b.games - a.games || String(a.key).localeCompare(String(b.key)));
+
 // Calendar cells darken with the day's game count.
 const shade = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0);
 
@@ -125,8 +129,8 @@ export async function renderStats(env, url) {
       ${f.format ? "" : section("format", breakdown(counted, (g) => FORMATS[g.format]))}
       ${f.mode ? "" : section("comp or qp", breakdown(counted, (g) => MODES[modeOf(g)]))}
       ${section("group", breakdown(counted, (g) => (g.stack_size === 1 ? "solo" : `stack of ${g.stack_size}`)))}
-      ${f.maptype || f.map ? "" : section("map type", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
-      ${f.map ? "" : section("map", breakdown(counted, (g) => g.map), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
+      ${f.maptype || f.map ? "" : section("map type", byWinRate(breakdown(counted, (g) => g.mode_type.toLowerCase())))}
+      ${f.map ? "" : section("map", byWinRate(breakdown(counted, (g) => g.map)), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
     </table></div>
     <p class="muted">win % leaves out draws.</p>` : ""}
 
