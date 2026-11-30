@@ -266,3 +266,44 @@ input.narrow {
   padding-right: 0;
   text-align: right;
 }
+
+.lessons {
+  border: 0;
+  margin: 0 0 .75rem;
+  padding: 0;
+}
+
+.lessons legend {
+  margin-bottom: .4rem;
+  padding: 0;
+}
+
+.lesson {
+  display: flex;
+  gap: .5rem;
+  margin-bottom: .4rem;
+}
+
+.lesson select {
+  flex: 0 0 11em;
+}
+
+.lesson input[type="text"] {
+  flex: 1;
+  padding: .3rem;
+}
+
+.lessons .existing {
+  margin: 0 0 .5rem;
+  padding-left: 1.2rem;
+}
+
+button.add-lesson {
+  background: #fff;
+  color: #111;
+  padding: .2rem .6rem;
+}
+
+.ow-form .row input.wide {
+  width: 22em;
+}
