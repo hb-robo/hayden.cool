@@ -19,6 +19,8 @@
 // (the lesson came up as new again) lapses a card even before it's due.
 // "Didn't come up" (na) is no evidence and is skipped everywhere.
 
+import { addDays, daysBetween } from "./dates.js";
+
 export const LEARN_MIN_GAMES = 5;
 export const MIN_GAMES_PER_DAY = 1;
 export const FIRST_INTERVAL = 7;
@@ -38,11 +40,6 @@ export const CARD_GRADES = {
   partly: { grade: "hard", factor: 1.2 },
 };
 
-const DAY_MS = 864e5;
-const addDays = (iso, days) =>
-  new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-const daysBetween = (from, to) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
 // Next interval after a passed review. With a first interval of 7 and the
 // smallest factor 1.2, every passed review lengthens the interval.

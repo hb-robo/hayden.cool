@@ -267,6 +267,22 @@ input.narrow {
   text-align: right;
 }
 
+.games .num {
+  padding-left: .75rem;
+  text-align: right;
+}
+
+.cal td.num {
+  min-width: 1.6em;
+  padding: .15rem .3rem;
+  text-align: center;
+}
+
+.cal td.n1 { background: #ececec; }
+.cal td.n2 { background: #dcdcdc; }
+.cal td.n3 { background: #c8c8c8; }
+.cal td.n4 { background: #b0b0b0; }
+
 .lessons {
   border: 0;
   margin: 0 0 .75rem;

@@ -1,0 +1,108 @@
+import { escapeHtml } from "../shared/html.js";
+import { addDays, daysBetween, today } from "./dates.js";
+import { activity, breakdown, calendar, windows } from "./stats.js";
+import { QUEUES, page } from "./view.js";
+
+const pct = (x) => (x === null ? "" : `${Math.round(100 * x)}%`);
+const num = (x) => (x === null ? "–" : String(Math.round(x * 10) / 10));
+const short = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8))}`;
+const option = (value, label, selected) =>
+  `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v : "");
+
+// Calendar cells darken with the day's game count.
+const shade = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0);
+
+export async function renderStats(env, url) {
+  const db = env.OW_DB;
+  const now = today();
+  const [games, seasons] = await Promise.all([
+    db.prepare(
+      `SELECT m.played_on, m.queue, m.stack_size, m.result, m.is_complete,
+         h.name AS hero, h.role, mp.name AS map, mp.mode_type
+       FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id`,
+    ).all().then((r) => r.results),
+    db.prepare("SELECT id, name, starts_on, ends_on FROM seasons ORDER BY starts_on").all().then((r) => r.results),
+  ]);
+
+  if (!games.length) return page("stats", `<p class="muted">nothing logged yet.</p>`);
+
+  const dates = games.map((g) => g.played_on);
+  const first = dates.reduce((a, b) => (a < b ? a : b));
+  const presets = windows(now, seasons, first);
+
+  // Activity: every game, complete or not; it's about when you played.
+  const activityRows = presets.map((w) => {
+    const a = activity(dates, w);
+    return `<tr><td>${w.label}</td><td class="num">${a.playDays}</td><td class="num">${pct(a.share)}</td><td class="num">${a.games}</td><td class="num">${num(a.median)}</td><td class="num">${num(a.perWeek)}</td></tr>`;
+  }).join("");
+
+  // From the first game's week, up to 12 weeks.
+  const span = Math.floor((daysBetween(first, now) + new Date(`${first}T00:00:00Z`).getUTCDay()) / 7) + 1;
+  const weeks = calendar(dates, now, Math.min(span, 12)).map((w) => `
+      <tr><td>${short(w.start)}–${short(w.end)}</td>${w.days
+        .map((n, i) => `<td class="num${n ? ` n${shade(n)}` : ""}" title="${addDays(w.start, i)}">${n === null ? "" : n || "·"}</td>`)
+        .join("")}<td class="num">${num(w.median)}</td></tr>`).join("");
+
+  // Breakdowns: complete games only, in the chosen range and queue.
+  const q = url.searchParams;
+  const ranges = [
+    ...presets.filter((w) => w.key !== "all" && !w.key.startsWith("s")),
+    ...seasons.filter((s) => s.starts_on <= now).reverse().map((s) => ({ key: `s${s.id}`, label: s.name.toLowerCase(), from: s.starts_on, to: s.ends_on })),
+    { key: "all", label: "all time", from: first, to: now },
+  ];
+  const custom = date(q.get("from")) || date(q.get("to"));
+  const range = custom
+    ? { key: "", from: date(q.get("from")) || first, to: date(q.get("to")) || now }
+    : ranges.find((r) => r.key === q.get("range")) ?? ranges.find((r) => r.key === "30d");
+  const queue = q.get("queue") in QUEUES ? q.get("queue") : "";
+
+  const inRange = games.filter((g) => g.played_on >= range.from && g.played_on <= range.to && (!queue || g.queue === queue));
+  const counted = inRange.filter((g) => g.is_complete);
+  const left = inRange.length - counted.length;
+
+  const record = (r) => (r.W + r.L + r.D ? `${r.W}–${r.L}${r.D ? `–${r.D}` : ""}` : "");
+  const section = (title, rows, label = (r) => escapeHtml(r.key)) => rows.length ? `
+      <tr class="day"><th colspan="5">${title}</th></tr>
+      ${rows.map((r) => `<tr><td>${label(r)}</td><td class="num">${r.games}</td><td class="num">${pct(r.share)}</td><td class="num">${record(r)}</td><td class="num">${pct(r.winRate)}</td></tr>`).join("")}` : "";
+  const roleOf = new Map(counted.map((g) => [g.hero, g.role.toLowerCase()]));
+
+  const filters = `
+    <form method="get" action="/ow/stats" class="filters">
+      <select name="range" aria-label="range">${ranges.map((r) => option(r.key, r.label, r.key === range.key)).join("")}</select>
+      <select name="queue" aria-label="queue">${option("", "any queue", !queue)}${Object.entries(QUEUES)
+        .map(([value, label]) => option(value, label, value === queue)).join("")}</select>
+      <input type="date" name="from" value="${custom ? range.from : ""}" aria-label="from">
+      <input type="date" name="to" value="${custom ? range.to : ""}" aria-label="to">
+      <button type="submit">show</button> <a href="/ow/stats">clear</a>
+    </form>`;
+
+  return page(
+    "stats",
+    `<h2>activity</h2>
+    <div class="scroll"><table class="games">
+      <tr class="head"><th></th><th class="num">days</th><th class="num">%</th><th class="num">games</th><th class="num">games/day</th><th class="num">days/wk</th></tr>
+      ${activityRows}
+    </table></div>
+    <p class="muted">days you played, as a share of the range; median games on a play day; play days per week. Every game counts here, complete or not.</p>
+
+    <div class="scroll"><table class="games cal">
+      <tr class="head"><th>week</th>${["s", "m", "t", "w", "t", "f", "s"].map((d) => `<th class="num">${d}</th>`).join("")}<th class="num">median</th></tr>
+      ${weeks}
+    </table></div>
+
+    <h2>breakdown</h2>
+    ${filters}
+    <p class="muted">${range.from} to ${range.to} · ${counted.length} ${counted.length === 1 ? "game" : "games"}${left ? ` · <a href="/ow/matches?incomplete=1&amp;from=${range.from}&amp;to=${range.to}${queue ? `&amp;queue=${queue}` : ""}">${left} incomplete</a> left out` : ""}</p>
+    ${counted.length ? `<div class="scroll"><table class="games breakdown">
+      <tr class="head"><th></th><th class="num">games</th><th class="num">share</th><th class="num">w–l</th><th class="num">win %</th></tr>
+      ${section("role", breakdown(counted, (g) => g.role.toLowerCase()))}
+      ${section("hero", breakdown(counted, (g) => g.hero), (r) => `${escapeHtml(r.key)} <span class="muted">${roleOf.get(r.key)}</span>`)}
+      ${queue ? "" : section("queue", breakdown(counted, (g) => QUEUES[g.queue]))}
+      ${section("group", breakdown(counted, (g) => (g.stack_size === 1 ? "solo" : `stack of ${g.stack_size}`)))}
+      ${section("mode", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
+      ${section("map", breakdown(counted, (g) => g.map))}
+    </table></div>
+    <p class="muted">win % leaves out draws.</p>` : ""}`,
+  );
+}
