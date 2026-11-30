@@ -8,7 +8,7 @@ import {
   today,
 } from "./match-form.js";
 import { NEW_ITEM, itemToValues, parseItemForm, renderItemForm } from "./item-form.js";
-import { loadCards } from "./cards.js";
+import { cardLabel, loadCards } from "./cards.js";
 import { loadSchedules, practiceOrder } from "./schedules.js";
 import { notFound, page } from "./view.js";
 
@@ -60,8 +60,6 @@ function childStatements(db, row, matchId) {
       ).bind(g.card_id, ...idBind, g.grade)),
   ];
 }
-
-const lessonLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
 
 // The log form for a new game: date is today, and queue, stack and hero
 // carry over from the last game logged, with that hero's usual focus item.
@@ -137,7 +135,7 @@ export async function editMatch(request, env, id) {
     ).bind(id).all(),
     db.prepare("SELECT card_id, grade FROM card_reviews WHERE match_id = ?").bind(id).all(),
   ]);
-  const existingLessons = written.results.map((c) => ({ label: lessonLabel(c), body: c.body }));
+  const existingLessons = written.results.map((c) => ({ label: cardLabel(c), body: c.body }));
   const action = `/ow/matches/${id}/edit`;
   const form = (values, errors) => `
     <h2>edit game</h2>

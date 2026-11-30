@@ -6,8 +6,9 @@ export async function loadCards(db, date = today()) {
   const [cards, reviews] = await Promise.all([
     db.prepare(
       `SELECT c.id, c.kind, c.hero_id, c.map_id, c.vs_hero_id, c.body, c.source_match_id,
-         mp.name AS map, h.name AS vs
+         mp.name AS map, h.name AS vs, hh.name AS hero
        FROM cards c
+       JOIN heroes hh ON hh.id = c.hero_id
        LEFT JOIN maps mp ON mp.id = c.map_id
        LEFT JOIN heroes h ON h.id = c.vs_hero_id
        ORDER BY c.id`,
@@ -28,6 +29,29 @@ export async function loadCards(db, date = today()) {
 }
 
 export const cardLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
+
+// The card edit form: "about" is a map name, "vs <hero>", or "general".
+export function parseCardForm(form, { heroes, maps }) {
+  const key = (v) => String(v ?? "").trim().toLowerCase();
+  const values = { about: String(form.get("about") ?? "").trim(), body: String(form.get("body") ?? "").trim() };
+  const errors = {};
+  let row = null;
+
+  const vs = values.about.match(/^vs\s+(.+)$/i)?.[1];
+  const hero = vs && heroes.find((h) => key(h.name) === key(vs));
+  const map = maps.find((m) => key(m.name) === key(values.about));
+
+  if (key(values.about) === "general") row = { kind: "general", map_id: null, vs_hero_id: null };
+  else if (map) row = { kind: "map", map_id: map.id, vs_hero_id: null };
+  else if (hero) row = { kind: "matchup", map_id: null, vs_hero_id: hero.id };
+  else errors.about = vs ? `no hero called "${vs}"` : values.about ? `no map called "${values.about}"` : "pick a map, a matchup or general";
+
+  if (!values.body) errors.body = "write the lesson";
+
+  return { values, errors, row: row && { ...row, body: values.body } };
+}
+
+export const GRADE_WORDS = { applied: "applied", partly: "partly", missed: "missed", na: "didn't come up", again: "again" };
 
 // Cards to show for a game: the hero's cards for this map, against the listed
 // enemies, and general ones. Due first (most overdue first), then learning,
