@@ -1,15 +1,10 @@
 import { escapeHtml } from "../shared/html.js";
+import { GRADE_OPTIONS, cardLabel, cardsForGame, gradeOptionsFor } from "./cards.js";
 import { QUEUES } from "./view.js";
 
 const key = (value) => String(value ?? "").trim().toLowerCase();
 
-// Dates are logged in local time, so a late game isn't filed under tomorrow.
-export const TIME_ZONE = "America/New_York";
-
-export function today() {
-  // en-CA formats as YYYY-MM-DD.
-  return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date());
-}
+export { TIME_ZONE, today } from "./dates.js";
 
 function isIsoDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -27,7 +22,9 @@ export const splitNames = (text) =>
 
 const all = (form, name) => (form.getAll ? form.getAll(name) : [].concat(form.get(name) ?? []));
 
-export function parseMatchForm(form, { heroes, maps, items }) {
+const GRADES = new Set(GRADE_OPTIONS.map(([value]) => value));
+
+export function parseMatchForm(form, { heroes, maps, items, cards = [] }) {
   const field = (name) => String(form.get(name) ?? "").trim();
   const targets = all(form, "lesson_target").map(String);
   const values = {
@@ -100,6 +97,21 @@ export function parseMatchForm(form, { heroes, maps, items }) {
   if (unknown.length) errors.vs = `unknown ${unknown.length === 1 ? "hero" : "heroes"}: ${unknown.join(", ")}`;
   else if (opponents.length > MAX_OPPONENTS) errors.vs = `at most ${MAX_OPPONENTS}`;
 
+  // Card grades: one select per card the panel showed, named card_grade_<id>.
+  // "—" (blank) means no grade for this game.
+  const grades = {};
+  for (const [name, value] of form.entries ? form.entries() : form) {
+    const m = /^card_grade_(\d+)$/.exec(name);
+    if (m) grades[m[1]] = String(value);
+  }
+  values.grades = grades;
+  for (const [id, grade] of Object.entries(grades)) {
+    const card = cards.find((c) => String(c.id) === id);
+    if (!GRADES.has(grade)) errors[`card_${id}`] = "unknown grade";
+    else if (!card) errors[`card_${id}`] = "unknown card";
+    else if (grade && hero && card.hero_id !== hero.id) errors[`card_${id}`] = `this card is for another hero`;
+  }
+
   // Lessons: each about the game's map, one of the listed opponents, or general.
   const lessons = values.lessons.map((l, i) => {
     if (l.target === "map") {
@@ -128,6 +140,9 @@ export function parseMatchForm(form, { heroes, maps, items }) {
     focus_note: item && values.focus_note.trim() ? values.focus_note : null,
     opponents: opponents.map((h) => h.id),
     lessons,
+    // Every card the form showed (to clear grades set back to "—"), and the grades given.
+    shownCards: Object.keys(grades).map(Number),
+    grades: Object.entries(grades).filter(([, g]) => g).map(([id, grade]) => ({ card_id: Number(id), grade })),
   };
 
   return { values, errors, row };
@@ -183,7 +198,7 @@ const err = (errors, name) =>
 // focus item until the item is changed by hand (on for new games only).
 // `practice` is the items to practice now, in order (see practiceOrder);
 // `schedules` maps item id to its schedule state.
-export function renderMatchForm({ values, errors = {}, heroes, maps, items, practice, schedules, action, submit, autoItem, existingLessons = [] }) {
+export function renderMatchForm({ values, errors = {}, heroes, maps, items, practice, schedules, action, submit, autoItem, existingLessons = [], cards = [], matchId = null }) {
   const v = (name) => escapeHtml(values[name] ?? "");
   const option = (value, label, selected) =>
     `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
@@ -199,6 +214,31 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
     (i) => !hero || appliesTo(i, hero) || String(i.id) === values.focus_item_id,
   );
 
+  // Past cards for the game as filled in so far (the script redraws this
+  // as hero, map and vs change).
+  const heroRow = heroes.find((h) => key(h.name) === key(values.hero));
+  const mapRow = maps.find((m) => key(m.name) === key(values.map));
+  const opponentIds = splitNames(values.vs)
+    .map((n) => heroes.find((h) => key(h.name) === key(n))?.id).filter(Boolean);
+  const shown = heroRow
+    ? cardsForGame(cards, { heroId: heroRow.id, mapId: mapRow?.id, opponentIds, excludeMatchId: matchId })
+    : [];
+  const grades = values.grades ?? {};
+  // Errors for cards that aren't in the panel (another hero's, or gone) have
+  // no row to sit next to, so they go at the top of the panel.
+  const strayCardErrors = Object.entries(errors)
+    .filter(([k]) => k.startsWith("card_") && !shown.some((c) => `card_${c.id}` === k))
+    .map(([k, e]) => `card ${k.slice(5)}: ${e}`);
+  const cardStatus = (c) => c.state.status === "due"
+    ? (c.state.overdue ? `due, ${c.state.overdue}d over` : "due")
+    : c.state.status === "learning" ? "learning" : `next ${c.state.due}`;
+  const cardRow = (c) => `
+          <div class="card-row">
+            <select name="card_grade_${c.id}" aria-label="grade">${gradeOptionsFor(c, grades[c.id] ?? "")
+              .map(([value, label]) => option(value, label, value === (grades[c.id] ?? ""))).join("")}</select>
+            <span><span class="muted">${escapeHtml(cardLabel(c))} · ${escapeHtml(cardStatus(c))}</span> ${escapeHtml(c.body)}</span>${err(errors, `card_${c.id}`)}
+          </div>`;
+
   // What the script needs to rebuild the list when the hero changes.
   // Safe inside <script>: no "<" survives, so no "</script>" can appear.
   const data = JSON.stringify({
@@ -207,6 +247,15 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
     defaults: Object.fromEntries(
       heroes.map((h) => [h.name.toLowerCase(), String(defaultItemFor(h.name, { heroes, practice })?.id ?? "")]),
     ),
+    maps: Object.fromEntries(maps.map((m) => [m.name.toLowerCase(), m.id])),
+    matchId,
+    cards: cards.map((c) => ({
+      id: c.id, kind: c.kind, hero_id: c.hero_id, map_id: c.map_id, vs_hero_id: c.vs_hero_id,
+      source_match_id: c.source_match_id, body: c.body, label: cardLabel(c), status: c.state.status,
+      overdue: c.state.overdue, status_label: cardStatus(c),
+    })),
+    gradeOptions: GRADE_OPTIONS,
+    grades,
   }).replaceAll("<", "\\u003c");
 
   return `
@@ -225,6 +274,13 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
         <label>stack <input type="number" name="stack_size" min="1" max="6" value="${v("stack_size")}" class="narrow"></label>${err(errors, "stack_size")}
         <label>result <select name="result">${option("", "—", !values.result)}${option("W", "win", values.result === "W")}${option("L", "loss", values.result === "L")}${option("D", "draw", values.result === "D")}</select></label>${err(errors, "result")}
       </div>
+
+      <fieldset class="past-cards"${shown.length || strayCardErrors.length ? "" : " hidden"}>
+        <legend>your cards <span class="muted">grade the ones this game tested · again = you'd have written it as new</span></legend>
+        ${strayCardErrors.map((e) => `<p class="error">${escapeHtml(e)}</p>`).join("")}
+        <div class="card-list">${shown.map(cardRow).join("")}
+        </div>
+      </fieldset>
 
       <fieldset class="lessons">
         <legend>lessons <span class="muted">one per line: the map, an enemy from vs, or general</span></legend>
@@ -306,6 +362,49 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
         const refreshTargets = () => form.querySelectorAll("[name=lesson_target]").forEach(fillTargets);
         form.map.addEventListener("input", refreshTargets);
         form.vs.addEventListener("input", refreshTargets);
+
+        // Past cards: the hero's cards for this map, against the listed
+        // enemies, and general ones; due first. Grades already chosen are
+        // kept while the list is redrawn.
+        const panel = form.querySelector(".past-cards");
+        const list = panel.querySelector(".card-list");
+        const chosen = { ...data.grades };
+        list.addEventListener("change", (e) => {
+          const m = /^card_grade_(\\d+)$/.exec(e.target.name || "");
+          if (m) chosen[m[1]] = e.target.value;
+        });
+        const rank = { due: 0, learning: 1, scheduled: 2 };
+        const drawCards = () => {
+          const hero = data.heroes[form.hero.value.trim().toLowerCase()];
+          const mapId = data.maps[form.map.value.trim().toLowerCase()];
+          const vs = form.vs.value.split(",").map((n) => data.heroes[n.trim().toLowerCase()]?.id).filter(Boolean);
+          const cards = !hero ? [] : data.cards
+            .filter((c) => c.hero_id === hero.id && (data.matchId === null || c.source_match_id !== data.matchId))
+            .filter((c) => (c.kind === "map" && c.map_id === mapId) || (c.kind === "matchup" && vs.includes(c.vs_hero_id)) || c.kind === "general")
+            .sort((a, b) => rank[a.status] - rank[b.status] || b.overdue - a.overdue || a.id - b.id);
+          list.replaceChildren(...cards.map((c) => {
+            const row = document.createElement("div");
+            row.className = "card-row";
+            const sel = document.createElement("select");
+            sel.name = "card_grade_" + c.id;
+            sel.setAttribute("aria-label", "grade");
+            const current = chosen[c.id] ?? "";
+            for (const [value, label] of data.gradeOptions) {
+              if (c.status === "scheduled" && value !== "" && value !== "again" && value !== current) continue;
+              sel.add(new Option(label, value, false, value === current));
+            }
+            const text = document.createElement("span");
+            const meta = document.createElement("span");
+            meta.className = "muted";
+            meta.textContent = c.label + " · " + c.status_label;
+            text.append(meta, " " + c.body);
+            row.append(sel, text);
+            return row;
+          }));
+          panel.hidden = cards.length === 0;
+        };
+        for (const f of [form.hero, form.map, form.vs]) f.addEventListener("input", drawCards);
+        form.hero.addEventListener("change", drawCards);
 
         form.querySelector(".add-lesson").addEventListener("click", (e) => {
           const last = form.querySelectorAll(".lesson");

@@ -15,7 +15,8 @@
 //
 // Cards: learned when applied on two separate play days in a row (every
 // grade those days "applied"). A review is the first grade on or after the
-// due date: applied = good, partly = hard, missed or again = lapse.
+// due date: applied = good, partly = hard, missed or again = lapse. "Again"
+// (the lesson came up as new again) lapses a card even before it's due.
 // "Didn't come up" (na) is no evidence and is skipped everywhere.
 
 export const LEARN_MIN_GAMES = 5;
@@ -61,7 +62,9 @@ function byDay(observations) {
 // began and returns details for the history when they complete learning,
 // else null. `review(obs)` grades a review observation: { grade, factor }
 // to pass, or { grade: "lapse" }; extra fields go into the history.
-function replay(days, today, { learned, review }) {
+// `lapsesEarly(obs)`, if given, marks observations that lapse the schedule
+// even before the due date.
+function replay(days, today, { learned, review, lapsesEarly = () => false }) {
   const history = [];
   let phase = "learning";
   let learningDays = [];
@@ -88,9 +91,11 @@ function replay(days, today, { learned, review }) {
 
     // Scheduled: wait for the due date. The day's first observation is the
     // review; later ones fall before the new due date, so they're ignored.
-    if (day.date < due) continue;
+    // An early observation that lapses (a card's "again") is the review.
+    const early = day.date < due ? day.obs.find(lapsesEarly) : null;
+    if (day.date < due && !early) continue;
 
-    const { grade, factor, ...details } = review(day.obs[0]);
+    const { grade, factor, ...details } = review(early ?? day.obs[0]);
 
     if (grade !== "lapse") {
       interval = grow(interval, factor);
@@ -174,5 +179,7 @@ export function scheduleCard(reviews, today) {
       const g = CARD_GRADES[r.grade];
       return g ? { grade: g.grade, factor: g.factor, as: r.grade } : { grade: "lapse", as: r.grade };
     },
+
+    lapsesEarly: (r) => r.grade === "again",
   });
 }

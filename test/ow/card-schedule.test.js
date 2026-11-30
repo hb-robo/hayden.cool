@@ -104,3 +104,18 @@ test("due and overdue, as for items", () => {
   assert.equal(scheduleCard(reviews, "2026-11-09").status, "due");
   assert.equal(scheduleCard(reviews, "2026-11-12").overdue, 3);
 });
+
+test("again lapses a card even before it's due; other early grades still don't count", () => {
+  const early = (grade) => scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-05", grade)], "2026-11-05");
+  assert.deepEqual(events(early("again")), ["2026-11-02 learned 7d", "2026-11-05 lapse"]);
+  assert.equal(early("again").status, "learning");
+  for (const grade of ["missed", "partly", "applied"]) {
+    assert.equal(early(grade).status, "scheduled", grade);
+    assert.equal(early(grade).due, "2026-11-09", grade);
+  }
+});
+
+test("an early again after an applied that day still lapses", () => {
+  const s = scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-05", "applied"), r("2026-11-05", "again")], "2026-11-05");
+  assert.equal(events(s).at(-1), "2026-11-05 lapse");
+});

@@ -1,0 +1,61 @@
+import { today } from "./dates.js";
+import { scheduleCard } from "./schedule.js";
+
+// Every card with its schedule as of today: two queries, however many cards.
+export async function loadCards(db, date = today()) {
+  const [cards, reviews] = await Promise.all([
+    db.prepare(
+      `SELECT c.id, c.kind, c.hero_id, c.map_id, c.vs_hero_id, c.body, c.source_match_id,
+         mp.name AS map, h.name AS vs
+       FROM cards c
+       LEFT JOIN maps mp ON mp.id = c.map_id
+       LEFT JOIN heroes h ON h.id = c.vs_hero_id
+       ORDER BY c.id`,
+    ).all(),
+    db.prepare(
+      `SELECT r.card_id, m.played_on, r.grade FROM card_reviews r
+       JOIN matches m ON m.id = r.match_id ORDER BY m.played_on, m.id`,
+    ).all(),
+  ]);
+
+  const byCard = new Map();
+  for (const r of reviews.results) {
+    if (!byCard.has(r.card_id)) byCard.set(r.card_id, []);
+    byCard.get(r.card_id).push(r);
+  }
+
+  return cards.results.map((c) => ({ ...c, state: scheduleCard(byCard.get(c.id) ?? [], date) }));
+}
+
+export const cardLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
+
+// Cards to show for a game: the hero's cards for this map, against the listed
+// enemies, and general ones. Due first (most overdue first), then learning,
+// then scheduled. Cards written from `excludeMatchId` (the game being edited)
+// are left out: a lesson isn't graded in the game it came from.
+export function cardsForGame(cards, { heroId, mapId, opponentIds = [], excludeMatchId = null }) {
+  const rank = (c) => ({ due: 0, learning: 1, scheduled: 2 })[c.state.status];
+  return cards
+    .filter((c) => c.hero_id === heroId && (excludeMatchId === null || c.source_match_id !== excludeMatchId))
+    .filter((c) =>
+      (c.kind === "map" && c.map_id === mapId)
+      || (c.kind === "matchup" && opponentIds.includes(c.vs_hero_id))
+      || c.kind === "general")
+    .sort((a, b) => rank(a) - rank(b) || b.state.overdue - a.state.overdue || a.id - b.id);
+}
+
+export const GRADE_OPTIONS = [
+  ["", "—"],
+  ["applied", "applied"],
+  ["partly", "partly"],
+  ["missed", "missed"],
+  ["na", "didn't come up"],
+  ["again", "again"],
+];
+
+// A scheduled card isn't up for review yet, so only "again" changes it;
+// a grade it already has in this game stays selectable.
+export function gradeOptionsFor(card, current = "") {
+  if (card.state.status !== "scheduled") return GRADE_OPTIONS;
+  return GRADE_OPTIONS.filter(([value]) => value === "" || value === "again" || value === current);
+}
