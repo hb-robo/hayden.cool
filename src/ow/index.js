@@ -3,6 +3,7 @@ import { planImport } from "./import.js";
 import { renderHome, renderItem, renderItems, renderMatch, renderMatches } from "./pages.js";
 import { createMatch, deleteMatch, editMatch, saveItem } from "./write.js";
 import { list, notFound, page } from "./view.js";
+import { reviewNotes, saveNote } from "./notes.js";
 import { deleteCard, editCard, renderCard, renderCards } from "./card-pages.js";
 
 const importForm = `
@@ -128,6 +129,9 @@ export async function handleOw(request, env, url) {
   if (path === "/ow/items/new") return saveItem(request, env);
   if (itemId) return saveItem(request, env, Number(itemId));
   if (cardAction === "edit") return editCard(request, env, Number(cardId));
+  if (path === "/ow/notes" && request.method === "GET") return reviewNotes(request, env, url);
+  const noteId = path.match(/^\/ow\/notes\/(\d+)$/)?.[1];
+  if (noteId && request.method === "POST") return saveNote(request, env, Number(noteId));
 
   if (request.method === "POST") {
     if (path === "/ow") return createMatch(request, env);

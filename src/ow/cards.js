@@ -30,24 +30,28 @@ export async function loadCards(db, date = today()) {
 
 export const cardLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
 
-// The card edit form: "about" is a map name, "vs <hero>", or "general".
-export function parseCardForm(form, { heroes, maps }) {
-  const key = (v) => String(v ?? "").trim().toLowerCase();
+const key = (v) => String(v ?? "").trim().toLowerCase();
+
+// What a card is about, from text: a map name, "vs <hero>", or "general".
+// Returns { row } or { error }.
+export function parseAbout(about, { heroes, maps }) {
+  const vs = about.match(/^vs\s+(.+)$/i)?.[1];
+  const hero = vs && heroes.find((h) => key(h.name) === key(vs));
+  const map = maps.find((m) => key(m.name) === key(about));
+
+  if (key(about) === "general") return { row: { kind: "general", map_id: null, vs_hero_id: null } };
+  if (map) return { row: { kind: "map", map_id: map.id, vs_hero_id: null } };
+  if (hero) return { row: { kind: "matchup", map_id: null, vs_hero_id: hero.id } };
+  return { error: vs ? `no hero called "${vs}"` : about ? `no map called "${about}"` : "pick a map, a matchup or general" };
+}
+
+// The card edit form.
+export function parseCardForm(form, ctx) {
   const values = { about: String(form.get("about") ?? "").trim(), body: String(form.get("body") ?? "").trim() };
   const errors = {};
-  let row = null;
-
-  const vs = values.about.match(/^vs\s+(.+)$/i)?.[1];
-  const hero = vs && heroes.find((h) => key(h.name) === key(vs));
-  const map = maps.find((m) => key(m.name) === key(values.about));
-
-  if (key(values.about) === "general") row = { kind: "general", map_id: null, vs_hero_id: null };
-  else if (map) row = { kind: "map", map_id: map.id, vs_hero_id: null };
-  else if (hero) row = { kind: "matchup", map_id: null, vs_hero_id: hero.id };
-  else errors.about = vs ? `no hero called "${vs}"` : values.about ? `no map called "${values.about}"` : "pick a map, a matchup or general";
-
+  const { row, error } = parseAbout(values.about, ctx);
+  if (error) errors.about = error;
   if (!values.body) errors.body = "write the lesson";
-
   return { values, errors, row: row && { ...row, body: values.body } };
 }
 
