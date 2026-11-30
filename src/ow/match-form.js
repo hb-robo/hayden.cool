@@ -274,7 +274,7 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
       <div class="row">
         <label>format <select name="format">${Object.entries(FORMATS)
           .map(([value, label]) => option(value, label, value === values.format)).join("")}</select></label>${err(errors, "format")}
-        <label><input type="checkbox" name="qp" value="1"${values.qp ? " checked" : ""}> quick play</label>
+        <label>quick play <input type="checkbox" name="qp" value="1"${values.qp ? " checked" : ""}></label>
         <label>stack <input type="number" name="stack_size" min="1" max="6" value="${v("stack_size")}" class="narrow"></label>${err(errors, "stack_size")}
         <label>result <select name="result">${option("", "—", !values.result)}${option("W", "win", values.result === "W")}${option("L", "loss", values.result === "L")}${option("D", "draw", values.result === "D")}</select></label>${err(errors, "result")}
       </div>
