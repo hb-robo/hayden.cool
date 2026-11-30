@@ -3,6 +3,7 @@ import { escapeHtml, renderBody } from "../shared/html.js";
 import { FLAG_LEGEND, QUEUES, andList, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 import { today } from "./match-form.js";
 import { scheduleItem } from "./schedule.js";
+import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
 
@@ -269,7 +270,59 @@ export async function renderItems(request, env) {
   );
 }
 
-const EVENTS = { learned: "learned", easy: "review: easy", good: "review: good", hard: "review: hard", lapse: "review: lapse" };
+const pctOf = (x) => `${Math.round(100 * x)}%`;
+
+// Does this item's per-game % go with winning? Bands by distance from the
+// goal always; the correlation and the fitted win chance only once there's
+// enough data for them to mean something.
+function winSection(goal, games) {
+  const a = habitVsWins(goal, games);
+  const left = [
+    a.noResult ? `${a.noResult} without a result` : "",
+    a.draws ? `${a.draws} ${a.draws === 1 ? "draw" : "draws"}` : "",
+  ].filter(Boolean);
+  const leftOut = left.length ? `<p class="muted">left out: ${left.join(", ")}</p>` : "";
+
+  if (!a.games) {
+    return `<h2>wins</h2>
+    <p class="muted">no counted games with this focus have a win or loss yet.</p>${leftOut}`;
+  }
+
+  const rows = a.bands.map((b) => `
+      <tr>
+        <td>${b.label}</td>
+        <td>${b.games || ""}</td>
+        <td>${b.games ? `${b.wins}–${b.losses}` : ""}</td>
+        <td>${b.games ? pctOf(b.wins / b.games) : ""}</td>
+      </tr>`).join("");
+
+  let reading;
+  if (!a.enough) {
+    reading = `<p class="muted">the link to winning and a threshold check need ${MIN_GAMES} games with a win or loss, at least ${MIN_EACH} of each: ${a.games} so far (${a.wins}–${a.losses}).</p>`;
+  } else {
+    const c = a.correlation;
+    const link = !c ? "no variation to compare yet"
+      : c.low > 0 ? "higher % went with more wins"
+      : c.high < 0 ? "higher % went with fewer wins"
+      : "no clear link yet";
+    const r = (x) => x.toFixed(2).replace("-", "−");
+    const crossing = a.fit.crossing === null
+      ? "win chance doesn't rise with this item's %"
+      : `50% win chance at ${Math.round(a.fit.crossing)}%`;
+    reading = `
+    <p>${link}${c ? ` <span class="muted">(r ${r(c.r)}, 95% range ${r(c.low)} to ${r(c.high)}, ${a.games} games)</span>` : ""}</p>
+    <p>win chance at your ${goal}% goal: ${pctOf(a.fit.atGoal)} · ${crossing}</p>`;
+  }
+
+  return `<h2>wins</h2>
+    <div class="scroll"><table class="games">
+      <tr class="head"><th>vs ${goal}% goal</th><th>games</th><th>W–L</th><th>win %</th></tr>${rows}
+    </table></div>
+    ${reading}
+    ${leftOut}`;
+}
+
+const EVENTS = { learned: "learned", easy: "easy", good: "good", hard: "hard", lapse: "lapse" };
 
 export async function renderItem(request, env, id) {
   const db = env.OW_DB;
@@ -280,7 +333,7 @@ export async function renderItem(request, env, id) {
   if (!item) return notFound();
 
   const games = (await db.prepare(
-    `SELECT played_on, focus_correct AS correct, focus_total AS total FROM matches
+    `SELECT played_on, focus_correct AS correct, focus_total AS total, result FROM matches
      WHERE focus_item_id = ? AND focus_total IS NOT NULL ORDER BY played_on, id`,
   ).bind(id).all()).results;
   const state = scheduleItem(item, games, today());
@@ -331,9 +384,11 @@ export async function renderItem(request, env, id) {
 
     ${days.length
       ? `<div class="scroll"><table class="games">
-      <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th></th></tr>${rows}
+      <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th>schedule</th></tr>${rows}
     </table></div>`
       : `<p class="muted">no counted games yet.</p>`}
+
+    ${winSection(item.goal_pct, games)}
 
     <p>${admin ? `<a href="/ow/items/${item.id}/edit">edit</a> · ` : ""}<a href="/ow/items">all practice items</a></p>`,
   );
