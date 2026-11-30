@@ -131,7 +131,7 @@ export async function renderHome(request, env, url) {
     <p>${totals.games} games over ${totals.days} play days${incomplete}${notes}</p>
 
     ${practicingList(practice, schedules, new Set(recentHeroes.results.map((h) => h.id)))}
-    <p><a href="/ow/items">all practice items</a> · <a href="/ow/cards">all cards</a></p>
+    <p><a href="/ow/items">all practice items</a> · <a href="/ow/cards">all cards</a> · <a href="/ow/stats">stats</a></p>
 
     ${dayGroups(recent.results)}
     <p><a href="/ow/matches">all games</a></p>`,
