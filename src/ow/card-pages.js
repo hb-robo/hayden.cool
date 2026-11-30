@@ -76,7 +76,7 @@ export async function renderCard(request, env, id) {
   return page(
     "card",
     `<h2>${escapeHtml(card.body)}</h2>
-    <p class="muted">${escapeHtml(card.hero)} · ${escapeHtml(cardLabel(card))}${source ? ` · from <a href="/ow/matches/${source.id}">${source.played_on}, ${escapeHtml(source.map)}</a>` : ""}</p>
+    <p class="muted">${escapeHtml(card.hero)} · ${card.kind === "map" ? `<a href="/ow/maps/${card.map_id}">${escapeHtml(card.map)}</a>` : escapeHtml(cardLabel(card))}${source ? ` · from <a href="/ow/matches/${source.id}">${source.played_on}, ${escapeHtml(source.map)}</a>` : ""}</p>
     <p>${escapeHtml(STATUS[card.state.status](card.state))}</p>
 
     ${reviews.length

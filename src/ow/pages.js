@@ -24,7 +24,7 @@ async function itemsWithSchedules(db) {
 const itemName = (i) => escapeHtml(i.short_name ?? i.title);
 
 const MATCH_COLUMNS = `
-  m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
+  m.id, m.played_on, m.map_id, m.queue, m.stack_size, m.result, m.note,
   m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.has_lesson, m.is_complete,
   mp.name AS map, mp.mode_type, h.name AS hero, h.role,
   p.title AS focus_title, p.short_name AS focus_short, p.goal_pct AS focus_goal`;
@@ -258,7 +258,7 @@ export async function renderMatch(request, env, id) {
 
   return page(
     `${m.map}, ${m.played_on}`,
-    `<h2>${m.played_on} ${weekday(m.played_on)} · ${escapeHtml(m.map)}</h2>
+    `<h2>${m.played_on} ${weekday(m.played_on)} · <a href="/ow/maps/${m.map_id}">${escapeHtml(m.map)}</a></h2>
     <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
     ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${andList(missing(m))}: left out of game stats until then</p>`}
 

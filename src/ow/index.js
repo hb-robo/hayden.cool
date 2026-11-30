@@ -5,6 +5,7 @@ import { createMatch, deleteMatch, editMatch, saveItem } from "./write.js";
 import { list, notFound, page } from "./view.js";
 import { reviewNotes, saveNote } from "./notes.js";
 import { renderStats } from "./stats-page.js";
+import { renderMap } from "./map-page.js";
 import { deleteCard, editCard, renderCard, renderCards } from "./card-pages.js";
 
 const importForm = `
@@ -151,6 +152,8 @@ export async function handleOw(request, env, url) {
   if (path === "/ow/items") return renderItems(request, env);
   if (path === "/ow/cards") return renderCards(env);
   if (path === "/ow/stats") return renderStats(env, url);
+  const mapPage = path.match(/^\/ow\/maps\/(\d+)$/)?.[1];
+  if (mapPage) return renderMap(env, Number(mapPage));
   if (cardId && !cardAction) return renderCard(request, env, Number(cardId));
   if (id && !action) return renderMatch(request, env, Number(id));
   if (id && action === "edit") return editMatch(request, env, Number(id));
