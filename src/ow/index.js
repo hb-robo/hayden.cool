@@ -3,6 +3,7 @@ import { planImport } from "./import.js";
 import { renderHome, renderItem, renderItems, renderMatch, renderMatches } from "./pages.js";
 import { createMatch, deleteMatch, editMatch, saveItem } from "./write.js";
 import { list, notFound, page } from "./view.js";
+import { deleteCard, editCard, renderCard, renderCards } from "./card-pages.js";
 
 const importForm = `
     <h2>import from the sheet</h2>
@@ -122,14 +123,17 @@ export async function handleOw(request, env, url) {
 
   const [, id, action] = path.match(/^\/ow\/matches\/(\d+)(?:\/(edit|delete))?$/) ?? [];
   const itemId = path.match(/^\/ow\/items\/(\d+)\/edit$/)?.[1];
+  const [, cardId, cardAction] = path.match(/^\/ow\/cards\/(\d+)(?:\/(edit|delete))?$/) ?? [];
 
   if (path === "/ow/items/new") return saveItem(request, env);
   if (itemId) return saveItem(request, env, Number(itemId));
+  if (cardAction === "edit") return editCard(request, env, Number(cardId));
 
   if (request.method === "POST") {
     if (path === "/ow") return createMatch(request, env);
     if (id && action === "edit") return editMatch(request, env, Number(id));
     if (id && action === "delete") return deleteMatch(request, env, Number(id));
+    if (cardAction === "delete") return deleteCard(request, env, Number(cardId));
     return new Response("Method Not Allowed", { status: 405 });
   }
 
@@ -140,6 +144,8 @@ export async function handleOw(request, env, url) {
   if (path === "/ow") return renderHome(request, env, url);
   if (path === "/ow/matches") return renderMatches(env, url);
   if (path === "/ow/items") return renderItems(request, env);
+  if (path === "/ow/cards") return renderCards(env);
+  if (cardId && !cardAction) return renderCard(request, env, Number(cardId));
   if (id && !action) return renderMatch(request, env, Number(id));
   if (id && action === "edit") return editMatch(request, env, Number(id));
 

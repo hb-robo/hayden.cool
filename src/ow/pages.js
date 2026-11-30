@@ -6,6 +6,7 @@ import { scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
+import { GRADE_WORDS, cardLabel } from "./cards.js";
 
 const RECENT_DAYS = 14;
 
@@ -125,7 +126,7 @@ export async function renderHome(request, env, url) {
     <p>${totals.games} games over ${totals.days} play days${incomplete}</p>
 
     ${practicingList(practice, schedules, new Set(recentHeroes.results.map((h) => h.id)))}
-    <p><a href="/ow/items">all practice items</a></p>
+    <p><a href="/ow/items">all practice items</a> · <a href="/ow/cards">all cards</a></p>
 
     ${dayGroups(recent.results)}
     <p><a href="/ow/matches">all games</a></p>`,
@@ -230,19 +231,17 @@ export async function renderMatch(request, env, id) {
       "SELECT h.name FROM match_opponents o JOIN heroes h ON h.id = o.hero_id WHERE o.match_id = ? ORDER BY h.name",
     ).bind(id).all().then((r) => r.results),
     env.OW_DB.prepare(
-      `SELECT c.kind, c.body, mp.name AS map, h.name AS vs FROM cards c
+      `SELECT c.id, c.kind, c.body, mp.name AS map, h.name AS vs FROM cards c
        LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
        WHERE c.source_match_id = ? ORDER BY c.id`,
     ).bind(id).all().then((r) => r.results),
     env.OW_DB.prepare(
-      `SELECT r.grade, c.kind, c.body, mp.name AS map, h.name AS vs FROM card_reviews r
+      `SELECT r.grade, c.id, c.kind, c.body, mp.name AS map, h.name AS vs FROM card_reviews r
        JOIN cards c ON c.id = r.card_id
        LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
        WHERE r.match_id = ? ORDER BY c.kind, c.id`,
     ).bind(id).all().then((r) => r.results),
   ]);
-  const where = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
-  const GRADE_WORDS = { applied: "applied", partly: "partly", missed: "missed", na: "didn't come up", again: "again" };
 
   const stack = m.stack_size === 1 ? "solo" : `stack of ${m.stack_size}`;
   const result = { W: "win", L: "loss", D: "draw" }[m.result] ?? "not recorded";
@@ -261,12 +260,12 @@ export async function renderMatch(request, env, id) {
 
     <h2>lessons</h2>
     ${lessons.length
-      ? `<ul>${lessons.map((c) => `<li><span class="muted">${escapeHtml(where(c))}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>`
+      ? `<ul>${lessons.map((c) => `<li><span class="muted">${escapeHtml(cardLabel(c))}</span> <a href="/ow/cards/${c.id}">${escapeHtml(c.body)}</a></li>`).join("")}</ul>`
       : `<p class="muted">no lessons from this game yet</p>`}
     ${m.note?.trim() ? `<p class="muted">old note</p><div class="body">${renderBody(m.note)}</div>` : ""}
     ${graded.length ? `
     <h2>cards graded</h2>
-    <ul>${graded.map((c) => `<li><strong>${GRADE_WORDS[c.grade]}</strong> <span class="muted">${escapeHtml(where(c))}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>` : ""}
+    <ul>${graded.map((c) => `<li><strong>${GRADE_WORDS[c.grade]}</strong> <span class="muted">${escapeHtml(cardLabel(c))}</span> <a href="/ow/cards/${c.id}">${escapeHtml(c.body)}</a></li>`).join("")}</ul>` : ""}
 
     <h2>focus</h2>
     ${focus}
