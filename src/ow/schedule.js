@@ -1,21 +1,29 @@
-// Spaced-repetition schedule for practice items, computed from the games
-// logged so far. Nothing here is stored: replaying the same games always
-// gives the same state, so editing or deleting a game corrects the schedule.
+// Spaced-repetition schedules for practice items and cards, computed from
+// what's been logged. Nothing here is stored: replaying the same history
+// always gives the same state, so editing or deleting a game corrects it.
 //
-// Learning: an item is learned when two separate play days with the item,
-// each with at least MIN_GAMES_PER_DAY counted games and LEARN_MIN_GAMES
-// between them, reach the goal on their pooled attempts.
-// Scheduled: the first review is FIRST_INTERVAL days later. Games on the item
-// before the due date don't move the schedule.
-// Review: the first counted game on or after the due date, graded against
-// the goal. A lapse sends the item back to learning.
+// Both follow one lifecycle (replay below):
+//   learning → learned → scheduled (first review FIRST_INTERVAL days later)
+//   → due → review graded → next interval, or a lapse back to learning.
+// Observations before the due date don't move the schedule. They differ
+// only in when learning is done and how a review is graded:
+//
+// Items: learned when two separate play days with the item, each with at
+// least MIN_GAMES_PER_DAY counted games and LEARN_MIN_GAMES between them,
+// reach the goal on their pooled attempts. A review is the first counted
+// game on or after the due date, graded by its % against the goal.
+//
+// Cards: learned when applied on two separate play days in a row (every
+// grade those days "applied"). A review is the first grade on or after the
+// due date: applied = good, partly = hard, missed or again = lapse.
+// "Didn't come up" (na) is no evidence and is skipped everywhere.
 
 export const LEARN_MIN_GAMES = 5;
 export const MIN_GAMES_PER_DAY = 1;
 export const FIRST_INTERVAL = 7;
 export const MATURE_INTERVAL = 21;
 
-// Grades by how far the review game's % lands from the goal, in points.
+// Item review grades by how far the game's % lands from the goal, in points.
 // `min` is the lowest (pct - goal) that earns the grade; checked in order.
 export const GRADES = [
   { grade: "easy", min: 15, factor: 3.5 },
@@ -23,93 +31,79 @@ export const GRADES = [
   { grade: "hard", min: -10, factor: 1.2 },
 ];
 
+// Card review grades. Anything not listed (missed, again) is a lapse.
+export const CARD_GRADES = {
+  applied: { grade: "good", factor: 2.5 },
+  partly: { grade: "hard", factor: 1.2 },
+};
+
 const DAY_MS = 864e5;
 const addDays = (iso, days) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 const daysBetween = (from, to) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
-const pct = (correct, total) => Math.round((100 * correct) / total);
+// Next interval after a passed review. With a first interval of 7 and the
+// smallest factor 1.2, every passed review lengthens the interval.
+const grow = (interval, factor) => Math.round(interval * factor);
 
-// correct/total >= threshold%, compared in integers so rounding can't pass
-// a game that's just under.
-const atLeast = (correct, total, threshold) => correct * 100 >= threshold * total;
-
-function gradeReview(game, goal) {
-  for (const g of GRADES) {
-    if (atLeast(game.correct, game.total, goal + g.min)) return g;
+// Group observations by play day, keeping their order.
+function byDay(observations) {
+  const days = [];
+  for (const o of observations) {
+    if (days.at(-1)?.date !== o.played_on) days.push({ date: o.played_on, obs: [] });
+    days.at(-1).obs.push(o);
   }
-  return null; // lapse
+  return days;
 }
 
-// Next interval after a passed review. Always at least one day longer.
-const grow = (interval, factor) => Math.max(Math.round(interval * factor), interval + 1);
-
-// `item` needs goal_pct. `games` are the item's games with counts:
-// { played_on, correct, total }, in the order they were played. `today` is
-// an ISO date. Returns the current state and the events that led to it.
-export function scheduleItem(item, games, today) {
-  const goal = item.goal_pct;
-  const counted = games.filter((g) => g.total > 0);
+// The shared lifecycle. `learned(days)` gets the play days since learning
+// began and returns details for the history when they complete learning,
+// else null. `review(obs)` grades a review observation: { grade, factor }
+// to pass, or { grade: "lapse" }; extra fields go into the history.
+function replay(days, today, { learned, review }) {
   const history = [];
-
-  // Group counted games by play day, keeping their order.
-  const days = [];
-  for (const g of counted) {
-    if (days.at(-1)?.date !== g.played_on) days.push({ date: g.played_on, games: [] });
-    days.at(-1).games.push(g);
-  }
-
   let phase = "learning";
   let learningDays = [];
   let interval = null;
   let due = null;
 
-  const learnFrom = (day) => {
+  const learn = (day) => {
     learningDays.push(day);
-    const window = learningDays.slice(-2);
-    if (window.length < 2) return;
-    if (window.some((d) => d.games.length < MIN_GAMES_PER_DAY)) return;
-
-    const games = window.flatMap((d) => d.games);
-    if (games.length < LEARN_MIN_GAMES) return;
-
-    const correct = games.reduce((n, g) => n + g.correct, 0);
-    const total = games.reduce((n, g) => n + g.total, 0);
-    if (!atLeast(correct, total, goal)) return;
+    const done = learned(learningDays);
+    if (!done) return;
 
     phase = "scheduled";
     interval = FIRST_INTERVAL;
     due = addDays(day.date, interval);
     learningDays = [];
-    history.push({ date: day.date, event: "learned", pct: pct(correct, total), games: games.length, interval, due });
+    history.push({ date: day.date, event: "learned", ...done, interval, due });
   };
 
   for (const day of days) {
     if (phase === "learning") {
-      learnFrom(day);
+      learn(day);
       continue;
     }
 
-    // Scheduled: wait for the due date, then the first game is the review.
+    // Scheduled: wait for the due date. The day's first observation is the
+    // review; later ones fall before the new due date, so they're ignored.
     if (day.date < due) continue;
 
-    // Later games that day fall before the new due date, so they're ignored.
-    const review = day.games[0];
-    const grade = gradeReview(review, goal);
+    const { grade, factor, ...details } = review(day.obs[0]);
 
-    if (grade) {
-      interval = grow(interval, grade.factor);
+    if (grade !== "lapse") {
+      interval = grow(interval, factor);
       due = addDays(day.date, interval);
-      history.push({ date: day.date, event: grade.grade, pct: pct(review.correct, review.total), interval, due });
+      history.push({ date: day.date, event: grade, ...details, interval, due });
     } else {
-      history.push({ date: day.date, event: "lapse", pct: pct(review.correct, review.total) });
+      history.push({ date: day.date, event: "lapse", ...details });
       phase = "learning";
       interval = null;
       due = null;
       // The failed review is real practice: the whole day starts learning again.
       learningDays = [];
-      learnFrom(day);
+      learn(day);
     }
   }
 
@@ -117,13 +111,68 @@ export function scheduleItem(item, games, today) {
     return { status: "learning", mature: false, interval: null, due: null, overdue: 0, history };
   }
 
-  const overdue = Math.max(daysBetween(due, today), 0);
   return {
     status: today >= due ? "due" : "scheduled",
     mature: interval >= MATURE_INTERVAL,
     interval,
     due,
-    overdue,
+    overdue: Math.max(daysBetween(due, today), 0),
     history,
   };
+}
+
+// ---------- items ----------
+
+const pct = (correct, total) => Math.round((100 * correct) / total);
+
+// correct/total >= threshold%, compared in integers so rounding can't pass
+// a game that's just under.
+const atLeast = (correct, total, threshold) => correct * 100 >= threshold * total;
+
+// `item` needs goal_pct. `games` are the item's games with counts:
+// { played_on, correct, total }, in the order they were played.
+export function scheduleItem(item, games, today) {
+  const goal = item.goal_pct;
+
+  return replay(byDay(games.filter((g) => g.total > 0)), today, {
+    learned(days) {
+      const window = days.slice(-2);
+      if (window.length < 2) return null;
+      if (window.some((d) => d.obs.length < MIN_GAMES_PER_DAY)) return null;
+
+      const counted = window.flatMap((d) => d.obs);
+      if (counted.length < LEARN_MIN_GAMES) return null;
+
+      const correct = counted.reduce((n, g) => n + g.correct, 0);
+      const total = counted.reduce((n, g) => n + g.total, 0);
+      if (!atLeast(correct, total, goal)) return null;
+
+      return { pct: pct(correct, total), games: counted.length };
+    },
+
+    review(game) {
+      const g = GRADES.find((x) => atLeast(game.correct, game.total, goal + x.min));
+      const p = pct(game.correct, game.total);
+      return g ? { grade: g.grade, factor: g.factor, pct: p } : { grade: "lapse", pct: p };
+    },
+  });
+}
+
+// ---------- cards ----------
+
+// `reviews` are a card's grades: { played_on, grade }, in the order played.
+export function scheduleCard(reviews, today) {
+  const applied = (day) => day.obs.every((r) => r.grade === "applied");
+
+  return replay(byDay(reviews.filter((r) => r.grade !== "na")), today, {
+    learned(days) {
+      const window = days.slice(-2);
+      return window.length === 2 && window.every(applied) ? { games: window.reduce((n, d) => n + d.obs.length, 0) } : null;
+    },
+
+    review(r) {
+      const g = CARD_GRADES[r.grade];
+      return g ? { grade: g.grade, factor: g.factor, as: r.grade } : { grade: "lapse", as: r.grade };
+    },
+  });
 }
