@@ -1,6 +1,6 @@
 import { escapeHtml } from "../shared/html.js";
 import { GRADE_OPTIONS, cardLabel, cardsForGame, gradeOptionsFor } from "./cards.js";
-import { QUEUES } from "./view.js";
+import { FORMATS } from "./view.js";
 
 const key = (value) => String(value ?? "").trim().toLowerCase();
 
@@ -32,7 +32,8 @@ export function parseMatchForm(form, { heroes, maps, items, cards = [] }) {
     map: field("map"),
     hero: field("hero"),
     vs: field("vs"),
-    queue: field("queue"),
+    format: field("format"),
+    qp: field("qp"),
     stack_size: field("stack_size"),
     result: field("result"),
     // Only the edit form has the old note box (when a game has one); null
@@ -56,7 +57,7 @@ export function parseMatchForm(form, { heroes, maps, items, cards = [] }) {
   const hero = heroes.find((h) => key(h.name) === key(values.hero));
   if (!hero) errors.hero = values.hero ? `no hero called "${values.hero}"` : "pick a hero";
 
-  if (!(values.queue in QUEUES)) errors.queue = "pick a queue";
+  if (!(values.format in FORMATS)) errors.format = "pick a format";
 
   const stack = Number(values.stack_size);
   if (!Number.isInteger(stack) || stack < 1 || stack > 6) errors.stack_size = "1 to 6";
@@ -130,7 +131,8 @@ export function parseMatchForm(form, { heroes, maps, items, cards = [] }) {
     played_on: values.played_on,
     map_id: map?.id,
     main_hero_id: hero?.id,
-    queue: values.queue,
+    format: values.format,
+    competitive: values.qp ? 0 : 1,
     stack_size: stack,
     result: values.result || null,
     note: values.note === null ? undefined : values.note.trim() ? values.note : null,
@@ -170,7 +172,8 @@ export function matchToValues(m, { heroes, maps }, opponentIds = []) {
     hero: heroes.find((x) => x.id === m.main_hero_id)?.name ?? "",
     vs: opponentIds.map((id) => heroes.find((h) => h.id === id)?.name).filter(Boolean).join(", "),
     lessons: [],
-    queue: m.queue,
+    format: m.format,
+    qp: m.competitive ? "" : "1",
     stack_size: s(m.stack_size),
     result: s(m.result),
     note: m.note?.trim() ? m.note : null,
@@ -269,8 +272,9 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
         <label>vs <input type="text" name="vs" list="ow-vs" value="${v("vs")}" autocomplete="off" placeholder="Orisa, Ana" class="wide"></label>${err(errors, "vs")}
       </div>
       <div class="row">
-        <label>queue <select name="queue">${Object.entries(QUEUES)
-          .map(([value, label]) => option(value, label, value === values.queue)).join("")}</select></label>${err(errors, "queue")}
+        <label>format <select name="format">${Object.entries(FORMATS)
+          .map(([value, label]) => option(value, label, value === values.format)).join("")}</select></label>${err(errors, "format")}
+        <label><input type="checkbox" name="qp" value="1"${values.qp ? " checked" : ""}> quick play</label>
         <label>stack <input type="number" name="stack_size" min="1" max="6" value="${v("stack_size")}" class="narrow"></label>${err(errors, "stack_size")}
         <label>result <select name="result">${option("", "—", !values.result)}${option("W", "win", values.result === "W")}${option("L", "loss", values.result === "L")}${option("D", "draw", values.result === "D")}</select></label>${err(errors, "result")}
       </div>

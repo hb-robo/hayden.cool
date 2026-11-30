@@ -1,11 +1,12 @@
 import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
-import { FLAG_LEGEND, QUEUES, andList, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
+import { DROP_EMPTY, FLAG_LEGEND, FORMATS, MODES, andList, formatShort, modeOf, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 import { today } from "./match-form.js";
 import { scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
+import { filterFields, filterGames, readFilters } from "./filters.js";
 import { percentChart } from "./chart.js";
 import { GRADE_WORDS, cardLabel } from "./cards.js";
 
@@ -24,7 +25,7 @@ async function itemsWithSchedules(db) {
 const itemName = (i) => escapeHtml(i.short_name ?? i.title);
 
 const MATCH_COLUMNS = `
-  m.id, m.played_on, m.map_id, m.queue, m.stack_size, m.result, m.note,
+  m.id, m.played_on, m.map_id, m.main_hero_id AS hero_id, m.format, m.competitive, m.stack_size, m.result, m.note,
   m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.has_lesson, m.is_complete,
   mp.name AS map, mp.mode_type, h.name AS hero, h.role,
   p.title AS focus_title, p.short_name AS focus_short, p.goal_pct AS focus_goal`;
@@ -61,7 +62,7 @@ function dayGroups(matches) {
         <tr>
           <td><a href="/ow/matches/${m.id}">${escapeHtml(m.map)}</a></td>
           <td>${escapeHtml(m.hero)}</td>
-          <td>${QUEUES[m.queue]}</td>
+          <td>${formatShort(m)}</td>
           <td>${focusLabel(m)}</td>
           <td>${flag(m)}</td>
         </tr>`,
@@ -155,63 +156,27 @@ function practicingList(practice, schedules, recentHeroIds) {
     ${waiting ? `<p class="muted">${waiting} more for heroes you haven't played in ${RECENT_DAYS} days</p>` : ""}`;
 }
 
-// Filters come from the query string; anything malformed is ignored.
-function readFilters(url) {
-  const q = url.searchParams;
-  const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v : "");
-  const id = (v) => (/^\d+$/.test(v ?? "") ? Number(v) : null);
-
-  return {
-    from: date(q.get("from")),
-    to: date(q.get("to")),
-    hero: id(q.get("hero")),
-    map: id(q.get("map")),
-    queue: q.get("queue") in QUEUES ? q.get("queue") : "",
-    incomplete: q.get("incomplete") === "1",
-  };
-}
-
-const option = (value, label, selected) =>
-  `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v ?? "") ? v : "");
 
 export async function renderMatches(env, url) {
-  const db = env.OW_DB;
-  const f = readFilters(url);
-  const where = [];
-  const binds = [];
+  const q = url.searchParams;
+  const f = readFilters(q);
+  const from = isoDate(q.get("from"));
+  const to = isoDate(q.get("to"));
+  const incomplete = q.get("incomplete") === "1";
 
-  if (f.from) { where.push("m.played_on >= ?"); binds.push(f.from); }
-  if (f.to) { where.push("m.played_on <= ?"); binds.push(f.to); }
-  if (f.hero) { where.push("m.main_hero_id = ?"); binds.push(f.hero); }
-  if (f.map) { where.push("m.map_id = ?"); binds.push(f.map); }
-  if (f.queue) { where.push("m.queue = ?"); binds.push(f.queue); }
-  if (f.incomplete) where.push("NOT m.is_complete");
-
-  const [matches, heroes, maps] = await Promise.all([
-    db.prepare(
-      `SELECT ${MATCH_COLUMNS} ${MATCH_FROM}
-       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-       ORDER BY m.played_on DESC, m.id DESC`,
-    ).bind(...binds).all(),
-    db.prepare(
-      "SELECT DISTINCT h.id, h.name FROM matches m JOIN heroes h ON h.id = m.main_hero_id ORDER BY h.name",
-    ).all(),
-    db.prepare(
-      "SELECT DISTINCT mp.id, mp.name FROM matches m JOIN maps mp ON mp.id = m.map_id ORDER BY mp.name",
-    ).all(),
-  ]);
+  const all = (await env.OW_DB.prepare(
+    `SELECT ${MATCH_COLUMNS} ${MATCH_FROM} ORDER BY m.played_on DESC, m.id DESC`,
+  ).all()).results;
+  const matches = { results: filterGames(f, all).filter((m) =>
+    (!from || m.played_on >= from) && (!to || m.played_on <= to) && (!incomplete || !m.is_complete)) };
 
   const form = `
-    <form method="get" action="/ow/matches" class="filters">
-      <select name="hero" aria-label="hero">${option("", "any hero", !f.hero)}${heroes.results
-        .map((h) => option(h.id, h.name, h.id === f.hero)).join("")}</select>
-      <select name="map" aria-label="map">${option("", "any map", !f.map)}${maps.results
-        .map((m) => option(m.id, m.name, m.id === f.map)).join("")}</select>
-      <select name="queue" aria-label="queue">${option("", "any queue", !f.queue)}${Object.entries(QUEUES)
-        .map(([value, label]) => option(value, label, value === f.queue)).join("")}</select>
-      <input type="date" name="from" value="${f.from}" aria-label="from">
-      <input type="date" name="to" value="${f.to}" aria-label="to">
-      <label><input type="checkbox" name="incomplete" value="1"${f.incomplete ? " checked" : ""}> incomplete</label>
+    <form method="get" action="/ow/matches" class="filters" ${DROP_EMPTY}>
+      ${filterFields(f, all)}
+      <input type="date" name="from" value="${from}" aria-label="from">
+      <input type="date" name="to" value="${to}" aria-label="to">
+      <label><input type="checkbox" name="incomplete" value="1"${incomplete ? " checked" : ""}> incomplete</label>
       <button type="submit">filter</button> <a href="/ow/matches">clear</a>
     </form>`;
 
@@ -259,7 +224,7 @@ export async function renderMatch(request, env, id) {
   return page(
     `${m.map}, ${m.played_on}`,
     `<h2>${m.played_on} ${weekday(m.played_on)} · <a href="/ow/maps/${m.map_id}">${escapeHtml(m.map)}</a></h2>
-    <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
+    <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${FORMATS[m.format]} · ${MODES[modeOf(m)]} · ${stack} · ${result}</p>
     ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${andList(missing(m))}: left out of game stats until then</p>`}
 
     ${opponents.length ? `<p class="muted">vs ${opponents.map((o) => escapeHtml(o.name)).join(", ")}</p>` : ""}

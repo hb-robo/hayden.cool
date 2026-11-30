@@ -14,7 +14,15 @@ export const notFound = () => page("not found", `<p>Not found.</p>`, 404);
 export const list = (lines) =>
   `<ul>${lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`;
 
-export const QUEUES = { comp_5v5: "5v5", comp_6v6: "6v6", qp: "qp" };
+// Game formats, and whether a game was competitive or quick play.
+export const FORMATS = { "5v5_role": "5v5 role", "6v6_open": "6v6 open", "6v6_role": "6v6 role" };
+const SHORT = { "5v5_role": "5v5 rq", "6v6_open": "6v6 oq", "6v6_role": "6v6 rq" };
+export const MODES = { comp: "comp", qp: "quick play" };
+export const modeOf = (m) => (m.competitive ? "comp" : "qp");
+// "5v5 rq", or "qp 5v5 rq" for quick play: for lists.
+// Leaves empty fields out of a GET form's URL.
+export const DROP_EMPTY = `onsubmit="event.preventDefault(); const p = new URLSearchParams(new FormData(this)); for (const [k, v] of [...p]) if (!v) p.delete(k); location.href = this.action + (p.size ? '?' + p : '')"`;
+export const formatShort = (m) => `${m.competitive ? "" : "qp "}${SHORT[m.format]}`;
 
 // What an incomplete match is missing, mirroring is_complete in matches_v
 // (migration 0009). Needs the row's has_lesson.

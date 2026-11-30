@@ -2,7 +2,8 @@ import { escapeHtml } from "../shared/html.js";
 import { addDays, daysBetween, today } from "./dates.js";
 import { percentChart } from "./chart.js";
 import { activity, breakdown, calendar, heroDeltas, rolling, windows } from "./stats.js";
-import { QUEUES, page } from "./view.js";
+import { filterFields, filterGames, filterQuery, readFilters } from "./filters.js";
+import { DROP_EMPTY, FORMATS, MODES, modeOf, page } from "./view.js";
 
 const pct = (x) => (x === null ? "" : `${Math.round(100 * x)}%`);
 const num = (x) => (x === null ? "–" : String(Math.round(x * 10) / 10));
@@ -17,20 +18,24 @@ const shade = (n) => (n >= 8 ? 4 : n >= 5 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0);
 export async function renderStats(env, url) {
   const db = env.OW_DB;
   const now = today();
-  const [games, seasons] = await Promise.all([
+  const [everything, seasons] = await Promise.all([
     db.prepare(
-      `SELECT m.played_on, m.queue, m.stack_size, m.result, m.is_complete,
-         h.name AS hero, h.role, mp.id AS map_id, mp.name AS map, mp.mode_type
+      `SELECT m.played_on, m.format, m.competitive, m.stack_size, m.result, m.is_complete,
+         m.main_hero_id AS hero_id, h.name AS hero, h.role, mp.id AS map_id, mp.name AS map, mp.mode_type
        FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id
        ORDER BY m.played_on, m.id`,
     ).all().then((r) => r.results),
     db.prepare("SELECT id, name, starts_on, ends_on FROM seasons ORDER BY starts_on").all().then((r) => r.results),
   ]);
 
-  if (!games.length) return page("stats", `<p class="muted">nothing logged yet.</p>`);
+  if (!everything.length) return page("stats", `<p class="muted">nothing logged yet.</p>`);
 
+  // The filters apply to the whole page; the range only to the breakdown.
+  const q = url.searchParams;
+  const f = readFilters(q);
+  const games = filterGames(f, everything);
+  const first = everything[0].played_on;
   const dates = games.map((g) => g.played_on);
-  const first = dates.reduce((a, b) => (a < b ? a : b));
   const presets = windows(now, seasons, first);
 
   // Activity: every game, complete or not; it's about when you played.
@@ -46,8 +51,7 @@ export async function renderStats(env, url) {
         .map((n, i) => `<td class="num${n ? ` n${shade(n)}` : ""}" title="${addDays(w.start, i)}">${n === null ? "" : n || "·"}</td>`)
         .join("")}<td class="num">${num(w.median)}</td></tr>`).join("");
 
-  // Breakdowns: complete games only, in the chosen range and queue.
-  const q = url.searchParams;
+  // Breakdowns: complete games only, in the chosen range.
   const ranges = [
     ...presets.filter((w) => w.key !== "all" && !w.key.startsWith("s")),
     ...seasons.filter((s) => s.starts_on <= now).reverse().map((s) => ({ key: `s${s.id}`, label: s.name.toLowerCase(), from: s.starts_on, to: s.ends_on })),
@@ -57,9 +61,8 @@ export async function renderStats(env, url) {
   const range = custom
     ? { key: "", from: date(q.get("from")) || first, to: date(q.get("to")) || now }
     : ranges.find((r) => r.key === q.get("range")) ?? ranges.find((r) => r.key === "30d");
-  const queue = q.get("queue") in QUEUES ? q.get("queue") : "";
 
-  const inRange = games.filter((g) => g.played_on >= range.from && g.played_on <= range.to && (!queue || g.queue === queue));
+  const inRange = games.filter((g) => g.played_on >= range.from && g.played_on <= range.to);
   const counted = inRange.filter((g) => g.is_complete);
   const left = inRange.length - counted.length;
 
@@ -71,16 +74,16 @@ export async function renderStats(env, url) {
   const roleOf = new Map(counted.map((g) => [g.hero, g.role.toLowerCase()]));
 
   const filters = `
-    <form method="get" action="/ow/stats" class="filters">
-      <select name="range" aria-label="range">${ranges.map((r) => option(r.key, r.label, r.key === range.key)).join("")}</select>
-      <select name="queue" aria-label="queue">${option("", "any queue", !queue)}${Object.entries(QUEUES)
-        .map(([value, label]) => option(value, label, value === queue)).join("")}</select>
+    <form method="get" action="/ow/stats" class="filters" ${DROP_EMPTY}>
+      ${filterFields(f, everything)}
+      <span class="muted">breakdown:</span>
+      <select name="range" aria-label="breakdown range">${ranges.map((r) => option(r.key, r.label, r.key === range.key)).join("")}</select>
       <input type="date" name="from" value="${custom ? range.from : ""}" aria-label="from">
       <input type="date" name="to" value="${custom ? range.to : ""}" aria-label="to">
       <button type="submit">show</button> <a href="/ow/stats">clear</a>
     </form>`;
 
-  // Trends: complete games in any queue, whatever the breakdown shows.
+  // Trends: complete games, over their own windows.
   const complete = games.filter((g) => g.is_complete);
   const deltas = heroDeltas(complete, now);
   const cell = (r) => `<td class="num">${r?.games ?? ""}</td><td class="num">${r ? pct(r.winRate) : ""}</td>`;
@@ -98,7 +101,10 @@ export async function renderStats(env, url) {
 
   return page(
     "stats",
-    `<h2>activity</h2>
+    `${filters}
+    ${Object.values(f).some(Boolean) ? `<p class="muted">${games.length} of ${everything.length} games match. <a href="/ow/stats">show all</a></p>` : ""}
+
+    <h2>activity</h2>
     <div class="scroll"><table class="games">
       <tr class="head"><th></th><th class="num">days</th><th class="num">%</th><th class="num">games</th><th class="num">games/day</th><th class="num">days/wk</th></tr>
       ${activityRows}
@@ -111,16 +117,16 @@ export async function renderStats(env, url) {
     </table></div>
 
     <h2>breakdown</h2>
-    ${filters}
-    <p class="muted">${range.from} to ${range.to} · ${counted.length} ${counted.length === 1 ? "game" : "games"}${left ? ` · <a href="/ow/matches?incomplete=1&amp;from=${range.from}&amp;to=${range.to}${queue ? `&amp;queue=${queue}` : ""}">${left} incomplete</a> left out` : ""}</p>
+    <p class="muted">${range.from} to ${range.to} · ${counted.length} ${counted.length === 1 ? "game" : "games"}${left ? ` · <a href="/ow/matches?incomplete=1&amp;from=${range.from}&amp;to=${range.to}${filterQuery(f)}">${left} incomplete</a> left out` : ""}</p>
     ${counted.length ? `<div class="scroll"><table class="games breakdown">
       <tr class="head"><th></th><th class="num">games</th><th class="num">share</th><th class="num">w–l</th><th class="num">win %</th></tr>
-      ${section("role", breakdown(counted, (g) => g.role.toLowerCase()))}
-      ${section("hero", breakdown(counted, (g) => g.hero), (r) => `${escapeHtml(r.key)} <span class="muted">${roleOf.get(r.key)}</span>`)}
-      ${queue ? "" : section("queue", breakdown(counted, (g) => QUEUES[g.queue]))}
+      ${f.role || f.hero ? "" : section("role", breakdown(counted, (g) => g.role.toLowerCase()))}
+      ${f.hero ? "" : section("hero", breakdown(counted, (g) => g.hero), (r) => `${escapeHtml(r.key)} <span class="muted">${roleOf.get(r.key)}</span>`)}
+      ${f.format ? "" : section("format", breakdown(counted, (g) => FORMATS[g.format]))}
+      ${f.mode ? "" : section("comp or qp", breakdown(counted, (g) => MODES[modeOf(g)]))}
       ${section("group", breakdown(counted, (g) => (g.stack_size === 1 ? "solo" : `stack of ${g.stack_size}`)))}
-      ${section("mode", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
-      ${section("map", breakdown(counted, (g) => g.map), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
+      ${f.maptype || f.map ? "" : section("map type", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
+      ${f.map ? "" : section("map", breakdown(counted, (g) => g.map), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
     </table></div>
     <p class="muted">win % leaves out draws.</p>` : ""}
 
@@ -130,7 +136,7 @@ export async function renderStats(env, url) {
       <tr class="head"><th>hero</th><th class="num">games</th><th class="num">win %</th><th class="num">games</th><th class="num">win %</th></tr>
       ${deltaRows}
     </table></div>` : `<p class="muted">no complete games in the last 60 days.</p>`}
-    <p class="muted">Win rate over each 20 games with a result, by role. Complete games, any queue.</p>
+    <p class="muted">Win rate over each 20 games with a result, by role. Complete games.</p>
     ${roles || `<p class="muted">no wins or losses yet.</p>`}`,
   );
 }

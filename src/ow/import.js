@@ -153,8 +153,9 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
     if (is6v6 === null || isQp === null || stacked === null) {
       errors.push(`${at}: 6v6?, QP? and Stack? must be TRUE or FALSE`);
     }
-    if (is6v6 && isQp) errors.push(`${at}: both 6v6? and QP? are TRUE`);
-    const queue = isQp ? "qp" : is6v6 ? "comp_6v6" : "comp_5v5";
+    // The sheet's 6v6 was open queue; QP? is quick play in either format.
+    const format = is6v6 ? "6v6_open" : "5v5_role";
+    const competitive = isQp ? 0 : 1;
 
     // The sheet only records stacked or not; a stack of 2 is the smallest.
     if (stacked) warnings.push(`${at}: Stack? is TRUE, imported as a stack of 2`);
@@ -193,7 +194,8 @@ function parseGames(text, heroesByName, mapsByName, itemTitles, errors, warnings
       playedOn,
       mapId: map?.id,
       heroId: hero?.id,
-      queue,
+      format,
+      competitive,
       stackSize: stacked ? 2 : 1,
       note: note || null,
       focus,
