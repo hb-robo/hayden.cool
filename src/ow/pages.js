@@ -97,7 +97,9 @@ export async function renderHome(request, env, url) {
   const [totals, recent, recentHeroes, { practice, schedules }] = await Promise.all([
     db.prepare(
       `SELECT count(*) AS games, count(DISTINCT played_on) AS days,
-         coalesce(sum(NOT is_complete), 0) AS incomplete FROM matches_v`,
+         coalesce(sum(NOT is_complete), 0) AS incomplete,
+         coalesce(sum(trim(coalesce(note, '')) != '' AND note_reviewed_at IS NULL), 0) AS notes
+       FROM matches_v`,
     ).first(),
     db.prepare(
       `SELECT ${MATCH_COLUMNS} ${MATCH_FROM}
@@ -119,11 +121,14 @@ export async function renderHome(request, env, url) {
   const incomplete = totals.incomplete
     ? ` · <a href="/ow/matches?incomplete=1">${totals.incomplete} incomplete</a>`
     : "";
+  const notes = admin && totals.notes
+    ? ` · <a href="/ow/notes">${totals.notes} old ${totals.notes === 1 ? "note" : "notes"} to review</a>`
+    : "";
 
   return page(
     "ow",
     `${logForm}
-    <p>${totals.games} games over ${totals.days} play days${incomplete}</p>
+    <p>${totals.games} games over ${totals.days} play days${incomplete}${notes}</p>
 
     ${practicingList(practice, schedules, new Set(recentHeroes.results.map((h) => h.id)))}
     <p><a href="/ow/items">all practice items</a> · <a href="/ow/cards">all cards</a></p>

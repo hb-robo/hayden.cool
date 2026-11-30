@@ -293,6 +293,10 @@ input.narrow {
   padding: .3rem;
 }
 
+.lesson input.about {
+  flex: 0 0 11em;
+}
+
 .lessons .existing {
   margin: 0 0 .5rem;
   padding-left: 1.2rem;
