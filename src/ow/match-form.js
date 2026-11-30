@@ -19,20 +19,35 @@ function isIsoDate(value) {
 // Validates a submitted match form against the same rules as the schema.
 // Returns { values, errors, row }: values echo the input for re-rendering,
 // errors are keyed by field, and row is ready to write when errors is empty.
+export const MAX_OPPONENTS = 6;
+
+// Enemy heroes from the "vs" field: comma-separated names.
+export const splitNames = (text) =>
+  String(text ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+
+const all = (form, name) => (form.getAll ? form.getAll(name) : [].concat(form.get(name) ?? []));
+
 export function parseMatchForm(form, { heroes, maps, items }) {
   const field = (name) => String(form.get(name) ?? "").trim();
+  const targets = all(form, "lesson_target").map(String);
   const values = {
     played_on: field("played_on"),
     map: field("map"),
     hero: field("hero"),
+    vs: field("vs"),
     queue: field("queue"),
     stack_size: field("stack_size"),
     result: field("result"),
-    note: String(form.get("note") ?? ""),
+    // Only the edit form has the old note box (when a game has one); null
+    // means "leave the stored note alone".
+    note: form.has("note") ? String(form.get("note")) : null,
     focus_item_id: field("focus_item_id"),
     focus_correct: field("focus_correct"),
     focus_total: field("focus_total"),
     focus_note: String(form.get("focus_note") ?? ""),
+    lessons: all(form, "lesson_body")
+      .map((body, i) => ({ target: targets[i] ?? "map", body: String(body) }))
+      .filter((l) => l.body.trim()),
   };
   const errors = {};
 
@@ -74,6 +89,31 @@ export function parseMatchForm(form, { heroes, maps, items }) {
     errors.focus_item_id = "pick an item for this focus note";
   }
 
+  // Opponents: known heroes, each once.
+  const opponents = [];
+  const unknown = [];
+  for (const name of splitNames(values.vs)) {
+    const h = heroes.find((x) => key(x.name) === key(name));
+    if (!h) unknown.push(name);
+    else if (!opponents.includes(h)) opponents.push(h);
+  }
+  if (unknown.length) errors.vs = `unknown ${unknown.length === 1 ? "hero" : "heroes"}: ${unknown.join(", ")}`;
+  else if (opponents.length > MAX_OPPONENTS) errors.vs = `at most ${MAX_OPPONENTS}`;
+
+  // Lessons: each about the game's map, one of the listed opponents, or general.
+  const lessons = values.lessons.map((l, i) => {
+    if (l.target === "map") {
+      if (!map) errors[`lesson_${i}`] = "pick the game's map first";
+      return { kind: "map", map_id: map?.id ?? null, vs_hero_id: null, body: l.body.trim() };
+    }
+    if (l.target === "general") {
+      return { kind: "general", map_id: null, vs_hero_id: null, body: l.body.trim() };
+    }
+    const vs = opponents.find((h) => `vs:${key(h.name)}` === key(l.target));
+    if (!vs) errors[`lesson_${i}`] = "that hero isn't in the vs list";
+    return { kind: "matchup", map_id: null, vs_hero_id: vs?.id ?? null, body: l.body.trim() };
+  });
+
   const row = {
     played_on: values.played_on,
     map_id: map?.id,
@@ -81,11 +121,13 @@ export function parseMatchForm(form, { heroes, maps, items }) {
     queue: values.queue,
     stack_size: stack,
     result: values.result || null,
-    note: values.note.trim() ? values.note : null,
+    note: values.note === null ? undefined : values.note.trim() ? values.note : null,
     focus_item_id: item?.id ?? null,
     focus_correct: item && counted ? correct : null,
     focus_total: item && counted ? total : null,
     focus_note: item && values.focus_note.trim() ? values.focus_note : null,
+    opponents: opponents.map((h) => h.id),
+    lessons,
   };
 
   return { values, errors, row };
@@ -105,21 +147,32 @@ export function defaultItemFor(heroName, { heroes, practice }) {
 }
 
 // Values for a match row (from the database) in form shape.
-export function matchToValues(m, { heroes, maps }) {
+export function matchToValues(m, { heroes, maps }, opponentIds = []) {
   const s = (v) => (v === null || v === undefined ? "" : String(v));
   return {
     played_on: m.played_on,
     map: maps.find((x) => x.id === m.map_id)?.name ?? "",
     hero: heroes.find((x) => x.id === m.main_hero_id)?.name ?? "",
+    vs: opponentIds.map((id) => heroes.find((h) => h.id === id)?.name).filter(Boolean).join(", "),
+    lessons: [],
     queue: m.queue,
     stack_size: s(m.stack_size),
     result: s(m.result),
-    note: s(m.note),
+    note: m.note?.trim() ? m.note : null,
     focus_item_id: s(m.focus_item_id),
     focus_correct: s(m.focus_correct),
     focus_total: s(m.focus_total),
     focus_note: s(m.focus_note),
   };
+}
+
+// Options for a lesson's target: the game's map, each listed opponent, or general.
+function targetOptions(values) {
+  return [
+    ["map", values.map || "map"],
+    ...splitNames(values.vs).map((n) => [`vs:${n.toLowerCase()}`, `vs ${n}`]),
+    ["general", "general"],
+  ];
 }
 
 const err = (errors, name) =>
@@ -130,7 +183,7 @@ const err = (errors, name) =>
 // focus item until the item is changed by hand (on for new games only).
 // `practice` is the items to practice now, in order (see practiceOrder);
 // `schedules` maps item id to its schedule state.
-export function renderMatchForm({ values, errors = {}, heroes, maps, items, practice, schedules, action, submit, autoItem }) {
+export function renderMatchForm({ values, errors = {}, heroes, maps, items, practice, schedules, action, submit, autoItem, existingLessons = [] }) {
   const v = (name) => escapeHtml(values[name] ?? "");
   const option = (value, label, selected) =>
     `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
@@ -164,14 +217,31 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
       </div>
       <div class="row">
         <label>hero <input type="text" name="hero" list="ow-heroes" value="${v("hero")}" autocomplete="off" required></label>${err(errors, "hero")}
+        <label>vs <input type="text" name="vs" list="ow-vs" value="${v("vs")}" autocomplete="off" placeholder="Orisa, Ana" class="wide"></label>${err(errors, "vs")}
+      </div>
+      <div class="row">
         <label>queue <select name="queue">${Object.entries(QUEUES)
           .map(([value, label]) => option(value, label, value === values.queue)).join("")}</select></label>${err(errors, "queue")}
         <label>stack <input type="number" name="stack_size" min="1" max="6" value="${v("stack_size")}" class="narrow"></label>${err(errors, "stack_size")}
         <label>result <select name="result">${option("", "—", !values.result)}${option("W", "win", values.result === "W")}${option("L", "loss", values.result === "L")}${option("D", "draw", values.result === "D")}</select></label>${err(errors, "result")}
       </div>
 
-      <label for="mf-note">play differently</label>
-      <textarea id="mf-note" name="note" rows="3">${v("note")}</textarea>
+      <fieldset class="lessons">
+        <legend>lessons <span class="muted">one per line: the map, an enemy from vs, or general</span></legend>
+        ${existingLessons.length ? `<ul class="existing">${existingLessons
+          .map((l) => `<li><span class="muted">${escapeHtml(l.label)}</span> ${escapeHtml(l.body)}</li>`).join("")}</ul>` : ""}
+        ${[...(values.lessons ?? []), { target: "map", body: "" }, ...(values.lessons?.length ? [] : [{ target: "map", body: "" }])]
+          .map((l, i) => `
+        <div class="lesson">
+          <select name="lesson_target" aria-label="lesson about">${targetOptions(values)
+            .map(([value, label]) => option(value, label, value === l.target)).join("")}</select>
+          <input type="text" name="lesson_body" value="${escapeHtml(l.body)}" aria-label="lesson">${err(errors, `lesson_${i}`)}
+        </div>`).join("")}
+        <button type="button" class="add-lesson">+ add a lesson</button>
+      </fieldset>
+      ${values.note !== null && values.note !== undefined ? `
+      <label for="mf-note">old note <span class="muted">(from before lessons; kept as written)</span></label>
+      <textarea id="mf-note" name="note" rows="3">${v("note")}</textarea>` : ""}
 
       <div class="row">
         <label>focus <select name="focus_item_id">${option("", "no focus", !values.focus_item_id)}${itemOptions
@@ -186,6 +256,7 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
     </form>
     <datalist id="ow-maps">${maps.map((m) => `<option value="${escapeHtml(m.name)}">`).join("")}</datalist>
     <datalist id="ow-heroes">${heroes.map((h) => `<option value="${escapeHtml(h.name)}">`).join("")}</datalist>
+    <datalist id="ow-vs"></datalist>
     <script>
       (() => {
         const form = document.querySelector(".match-form");
@@ -207,6 +278,44 @@ export function renderMatchForm({ values, errors = {}, heroes, maps, items, prac
         };
         form.hero.addEventListener("change", refresh);
         form.hero.addEventListener("input", refresh);
+
+        // vs: suggest hero names for the name being typed after the last comma.
+        const vsList = document.getElementById("ow-vs");
+        const heroNames = Object.keys(data.heroes);
+        const display = Object.fromEntries([...document.querySelectorAll("#ow-heroes option")].map((o) => [o.value.toLowerCase(), o.value]));
+        const suggest = () => {
+          const text = form.vs.value;
+          const cut = text.lastIndexOf(",");
+          const before = cut === -1 ? "" : text.slice(0, cut + 1) + " ";
+          vsList.replaceChildren(...heroNames.map((n) => new Option(before + display[n])));
+        };
+        form.vs.addEventListener("input", suggest);
+        suggest();
+
+        // Lesson targets follow the map and vs fields; a choice that's still
+        // offered is kept.
+        const targets = () => {
+          const names = form.vs.value.split(",").map((n) => n.trim()).filter(Boolean);
+          return [["map", form.map.value.trim() || "map"], ...names.map((n) => ["vs:" + n.toLowerCase(), "vs " + n]), ["general", "general"]];
+        };
+        const fillTargets = (sel) => {
+          const keep = sel.value;
+          sel.replaceChildren(...targets().map(([value, label]) => new Option(label, value)));
+          sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "map";
+        };
+        const refreshTargets = () => form.querySelectorAll("[name=lesson_target]").forEach(fillTargets);
+        form.map.addEventListener("input", refreshTargets);
+        form.vs.addEventListener("input", refreshTargets);
+
+        form.querySelector(".add-lesson").addEventListener("click", (e) => {
+          const last = form.querySelectorAll(".lesson");
+          const row = last[last.length - 1].cloneNode(true);
+          row.querySelector("input").value = "";
+          row.querySelector(".error")?.remove();
+          e.target.before(row);
+          fillTargets(row.querySelector("select"));
+          row.querySelector("select").focus();
+        });
         form.addEventListener("keydown", (e) => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) form.requestSubmit();
         });

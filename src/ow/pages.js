@@ -23,12 +23,12 @@ const itemName = (i) => escapeHtml(i.short_name ?? i.title);
 
 const MATCH_COLUMNS = `
   m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
-  m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.is_complete,
+  m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.has_lesson, m.is_complete,
   mp.name AS map, mp.mode_type, h.name AS hero, h.role,
   p.title AS focus_title, p.short_name AS focus_short, p.goal_pct AS focus_goal`;
 
 const MATCH_FROM = `
-  FROM matches m
+  FROM matches_v m
   JOIN maps mp ON mp.id = m.map_id
   JOIN heroes h ON h.id = m.main_hero_id
   LEFT JOIN practice_items p ON p.id = m.focus_item_id`;
@@ -96,7 +96,7 @@ export async function renderHome(request, env, url) {
   const [totals, recent, recentHeroes, { practice, schedules }] = await Promise.all([
     db.prepare(
       `SELECT count(*) AS games, count(DISTINCT played_on) AS days,
-         coalesce(sum(NOT is_complete), 0) AS incomplete FROM matches`,
+         coalesce(sum(NOT is_complete), 0) AS incomplete FROM matches_v`,
     ).first(),
     db.prepare(
       `SELECT ${MATCH_COLUMNS} ${MATCH_FROM}
@@ -225,6 +225,17 @@ export async function renderMatch(request, env, id) {
 
   if (!m) return notFound();
 
+  const [opponents, lessons] = await Promise.all([
+    env.OW_DB.prepare(
+      "SELECT h.name FROM match_opponents o JOIN heroes h ON h.id = o.hero_id WHERE o.match_id = ? ORDER BY h.name",
+    ).bind(id).all().then((r) => r.results),
+    env.OW_DB.prepare(
+      `SELECT c.kind, c.body, mp.name AS map, h.name AS vs FROM cards c
+       LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
+       WHERE c.source_match_id = ? ORDER BY c.id`,
+    ).bind(id).all().then((r) => r.results),
+  ]);
+
   const stack = m.stack_size === 1 ? "solo" : `stack of ${m.stack_size}`;
   const result = { W: "win", L: "loss", D: "draw" }[m.result] ?? "not recorded";
   const focus = m.focus_item_id
@@ -238,8 +249,13 @@ export async function renderMatch(request, env, id) {
     <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
     ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${andList(missing(m))}: left out of game stats until then</p>`}
 
-    <h2>play differently</h2>
-    ${m.note?.trim() ? `<div class="body">${renderBody(m.note)}</div>` : `<p class="muted">no note yet</p>`}
+    ${opponents.length ? `<p class="muted">vs ${opponents.map((o) => escapeHtml(o.name)).join(", ")}</p>` : ""}
+
+    <h2>lessons</h2>
+    ${lessons.length
+      ? `<ul>${lessons.map((c) => `<li><span class="muted">${escapeHtml(c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general")}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>`
+      : `<p class="muted">no lessons from this game yet</p>`}
+    ${m.note?.trim() ? `<p class="muted">old note</p><div class="body">${renderBody(m.note)}</div>` : ""}
 
     <h2>focus</h2>
     ${focus}

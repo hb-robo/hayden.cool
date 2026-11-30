@@ -34,8 +34,27 @@ async function lookups(db) {
 
 const bindRow = (row) => [
   row.played_on, row.map_id, row.queue, row.stack_size, row.main_hero_id, row.result,
-  row.note, row.focus_item_id, row.focus_correct, row.focus_total, row.focus_note,
+  row.note ?? null, row.focus_item_id, row.focus_correct, row.focus_total, row.focus_note,
 ];
+
+// Opponents and lesson cards for a game. `matchId` is a number, or SQL that
+// finds the game inserted earlier in the same batch.
+function childStatements(db, row, matchId) {
+  const id = typeof matchId === "number" ? "?" : matchId;
+  const idBind = typeof matchId === "number" ? [matchId] : [];
+  return [
+    ...row.opponents.map((heroId) =>
+      db.prepare(`INSERT INTO match_opponents (match_id, hero_id) VALUES (${id}, ?)`)
+        .bind(...idBind, heroId)),
+    ...row.lessons.map((l) =>
+      db.prepare(
+        `INSERT INTO cards (kind, hero_id, map_id, vs_hero_id, body, source_match_id)
+         VALUES (?, ?, ?, ?, ?, ${id})`,
+      ).bind(l.kind, row.main_hero_id, l.map_id, l.vs_hero_id, l.body, ...idBind)),
+  ];
+}
+
+const lessonLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
 
 // The log form for a new game: date is today, and queue, stack and hero
 // carry over from the last game logged, with that hero's usual focus item.
@@ -56,7 +75,9 @@ export async function newMatchForm(env, values = null, errors = {}) {
       queue: last?.queue ?? "comp_5v5",
       stack_size: String(last?.stack_size ?? 1),
       result: "",
-      note: "",
+      vs: "",
+      lessons: [],
+      note: null,
       focus_item_id: String(defaultItemFor(hero, ctx)?.id ?? ""),
       focus_correct: "",
       focus_total: "",
@@ -78,13 +99,17 @@ export async function createMatch(request, env) {
     return page("log a game", `<h2>log a game</h2>${await newMatchForm(env, values, errors)}`, 422);
   }
 
-  const id = await env.OW_DB.prepare(
-    `INSERT INTO matches (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-  )
-    .bind(...bindRow(row))
-    .first("id");
+  // One batch, so the game, its opponents and its lessons land together or
+  // not at all. Within the batch the new game is the newest row.
+  const db = env.OW_DB;
+  const [inserted] = await db.batch([
+    db.prepare(
+      `INSERT INTO matches (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    ).bind(...bindRow(row)),
+    ...childStatements(db, row, "(SELECT max(id) FROM matches)"),
+  ]);
 
-  return redirect(`/ow?saved=${id}`);
+  return redirect(`/ow?saved=${inserted.results[0].id}`);
 }
 
 export async function editMatch(request, env, id) {
@@ -96,16 +121,25 @@ export async function editMatch(request, env, id) {
   if (!match) return notFound();
 
   const ctx = await lookups(db);
+  const [opponents, written] = await Promise.all([
+    db.prepare("SELECT hero_id FROM match_opponents WHERE match_id = ?").bind(id).all(),
+    db.prepare(
+      `SELECT c.kind, c.body, mp.name AS map, h.name AS vs FROM cards c
+       LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
+       WHERE c.source_match_id = ? ORDER BY c.id`,
+    ).bind(id).all(),
+  ]);
+  const existingLessons = written.results.map((c) => ({ label: lessonLabel(c), body: c.body }));
   const action = `/ow/matches/${id}/edit`;
   const form = (values, errors) => `
     <h2>edit game</h2>
-    ${renderMatchForm({ ...ctx, values, errors, action, submit: "save", autoItem: false })}
+    ${renderMatchForm({ ...ctx, values, errors, action, submit: "save", autoItem: false, existingLessons })}
     <form method="post" action="/ow/matches/${id}/delete" onsubmit="return confirm('Delete this game?')">
       <button type="submit" class="danger">delete game</button> <a href="/ow/matches/${id}">cancel</a>
     </form>`;
 
   if (request.method === "GET") {
-    return page("edit game", form(matchToValues(match, ctx), {}));
+    return page("edit game", form(matchToValues(match, ctx, opponents.results.map((o) => o.hero_id)), {}));
   }
 
   const { values, errors, row } = parseMatchForm(await request.formData(), ctx);
@@ -114,13 +148,29 @@ export async function editMatch(request, env, id) {
     return page("edit game", form(values, errors), 422);
   }
 
-  await db.prepare(
-    `UPDATE matches SET played_on = ?, map_id = ?, queue = ?, stack_size = ?,
-       main_hero_id = ?, result = ?, note = ?, focus_item_id = ?, focus_correct = ?,
-       focus_total = ?, focus_note = ? WHERE id = ?`,
-  )
-    .bind(...bindRow(row), id)
-    .run();
+  // The old note is only in the form when the game has one; otherwise it's
+  // left as stored. Lessons written earlier are never touched here: new
+  // lesson rows add cards, and the vs list is replaced.
+  const update = row.note === undefined
+    ? db.prepare(
+      `UPDATE matches SET played_on = ?, map_id = ?, queue = ?, stack_size = ?,
+         main_hero_id = ?, result = ?, focus_item_id = ?, focus_correct = ?,
+         focus_total = ?, focus_note = ? WHERE id = ?`,
+    ).bind(
+      row.played_on, row.map_id, row.queue, row.stack_size, row.main_hero_id, row.result,
+      row.focus_item_id, row.focus_correct, row.focus_total, row.focus_note, id,
+    )
+    : db.prepare(
+      `UPDATE matches SET played_on = ?, map_id = ?, queue = ?, stack_size = ?,
+         main_hero_id = ?, result = ?, note = ?, focus_item_id = ?, focus_correct = ?,
+         focus_total = ?, focus_note = ? WHERE id = ?`,
+    ).bind(...bindRow(row), id);
+
+  await db.batch([
+    update,
+    db.prepare("DELETE FROM match_opponents WHERE match_id = ?").bind(id),
+    ...childStatements(db, row, id),
+  ]);
 
   return redirect(`/ow/matches/${id}`);
 }

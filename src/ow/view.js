@@ -16,16 +16,17 @@ export const list = (lines) =>
 
 export const QUEUES = { comp_5v5: "5v5", comp_6v6: "6v6", qp: "qp" };
 
-// What an incomplete match is missing, mirroring is_complete in 0007.
+// What an incomplete match is missing, mirroring is_complete in matches_v
+// (migration 0009). Needs the row's has_lesson.
 export function missing(match) {
   const needs = [];
-  if (!match.note?.trim()) needs.push("note");
+  if (!match.has_lesson) needs.push("map/matchup lesson");
   if (match.focus_item_id && match.focus_total === null) needs.push("counts");
   if (!match.result) needs.push("result");
   return needs;
 }
 
-// "note", "note and result", "note, counts and result".
+// "result", "counts and result", "lesson, counts and result".
 export const andList = (words) =>
   words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 
@@ -37,7 +38,7 @@ export function flag(match) {
   return `<span class="flag" role="img" aria-label="${text}" title="${text}">○</span>`;
 }
 
-export const FLAG_LEGEND = `<p class="muted legend"><span class="flag">○</span> incomplete: needs a note, focus counts or a result</p>`;
+export const FLAG_LEGEND = `<p class="muted legend"><span class="flag">○</span> incomplete: needs a map/matchup lesson, focus counts or a result</p>`;
 
 export function ratio(match) {
   return match.focus_total === null || match.focus_total === undefined

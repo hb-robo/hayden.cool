@@ -97,7 +97,7 @@ async function handleImport(request, env) {
   const days = new Set(plan.matches.map((m) => m.playedOn)).size;
   const incomplete = await db.prepare(
     `SELECT m.played_on, mp.name AS map, h.name AS hero
-     FROM matches m JOIN maps mp ON mp.id = m.map_id JOIN heroes h ON h.id = m.main_hero_id
+     FROM matches_v m JOIN maps mp ON mp.id = m.map_id JOIN heroes h ON h.id = m.main_hero_id
      WHERE NOT m.is_complete ORDER BY m.played_on, m.id`,
   ).all();
 
@@ -105,7 +105,7 @@ async function handleImport(request, env) {
     "import",
     `<p>Imported ${plan.items.length} practice items and ${plan.matches.length} games across ${days} days.</p>
     ${incomplete.results.length
-      ? `<p>${incomplete.results.length} games are incomplete (missing a note, focus counts or a result). They're left out of game stats until then; any focus counts they have already count toward their practice item:</p>
+      ? `<p>${incomplete.results.length} games are incomplete (missing a map or matchup lesson, focus counts or a result). They're left out of game stats until then; any focus counts they have already count toward their practice item:</p>
     ${list(incomplete.results.map((m) => `${m.played_on}, ${m.map}, ${m.hero}`))}`
       : ""}
     ${plan.warnings.length ? `<p class="muted">Notes:</p>${list(plan.warnings)}` : ""}
