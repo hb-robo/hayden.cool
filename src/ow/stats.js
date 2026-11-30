@@ -76,3 +76,23 @@ export function breakdown(games, keyOf) {
     .map((r) => ({ ...r, share: r.games / games.length, winRate: r.W + r.L ? r.W / (r.W + r.L) : null }))
     .sort((a, b) => b.games - a.games || String(a.key).localeCompare(String(b.key)));
 }
+
+// Each hero's last 30 days against the 30 before (complete games).
+export function heroDeltas(games, today, days = 30) {
+  const split = addDays(today, 1 - days);
+  const start = addDays(split, -days);
+  const now = games.filter((g) => g.played_on >= split && g.played_on <= today);
+  const before = games.filter((g) => g.played_on >= start && g.played_on < split);
+  const rows = (list) => new Map(breakdown(list, (g) => g.hero).map((r) => [r.key, r]));
+  const [a, b] = [rows(before), rows(now)];
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .map((hero) => ({ hero, before: a.get(hero) ?? null, now: b.get(hero) ?? null }))
+    .sort((x, y) => (y.now?.games ?? 0) - (x.now?.games ?? 0) || (y.before?.games ?? 0) - (x.before?.games ?? 0) || x.hero.localeCompare(y.hero));
+}
+
+// Win rate over each run of `n` decided games (W or L), in order. Empty
+// until there are n.
+export function rolling(results, n = 20) {
+  const decided = results.filter((r) => r === "W" || r === "L");
+  return decided.slice(n - 1).map((_, i) => decided.slice(i, i + n).filter((r) => r === "W").length / n);
+}
