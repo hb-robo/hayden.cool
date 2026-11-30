@@ -8,6 +8,7 @@ import {
   today,
 } from "./match-form.js";
 import { NEW_ITEM, itemToValues, parseItemForm, renderItemForm } from "./item-form.js";
+import { loadCards } from "./cards.js";
 import { loadSchedules, practiceOrder } from "./schedules.js";
 import { notFound, page } from "./view.js";
 
@@ -22,8 +23,9 @@ async function lookups(db) {
       "SELECT id, title, short_name, hero_id, role, goal_pct FROM practice_items ORDER BY id",
     ).all(),
   ]);
-  const schedules = await loadSchedules(db, items.results);
+  const [schedules, cards] = await Promise.all([loadSchedules(db, items.results), loadCards(db)]);
   return {
+    cards,
     heroes: heroes.results,
     maps: maps.results,
     items: items.results,
@@ -51,6 +53,11 @@ function childStatements(db, row, matchId) {
         `INSERT INTO cards (kind, hero_id, map_id, vs_hero_id, body, source_match_id)
          VALUES (?, ?, ?, ?, ?, ${id})`,
       ).bind(l.kind, row.main_hero_id, l.map_id, l.vs_hero_id, l.body, ...idBind)),
+    ...row.grades.map((g) =>
+      db.prepare(
+        `INSERT INTO card_reviews (card_id, match_id, grade) VALUES (?, ${id}, ?)
+         ON CONFLICT (card_id, match_id) DO UPDATE SET grade = excluded.grade`,
+      ).bind(g.card_id, ...idBind, g.grade)),
   ];
 }
 
@@ -121,25 +128,28 @@ export async function editMatch(request, env, id) {
   if (!match) return notFound();
 
   const ctx = await lookups(db);
-  const [opponents, written] = await Promise.all([
+  const [opponents, written, reviews] = await Promise.all([
     db.prepare("SELECT hero_id FROM match_opponents WHERE match_id = ?").bind(id).all(),
     db.prepare(
       `SELECT c.kind, c.body, mp.name AS map, h.name AS vs FROM cards c
        LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
        WHERE c.source_match_id = ? ORDER BY c.id`,
     ).bind(id).all(),
+    db.prepare("SELECT card_id, grade FROM card_reviews WHERE match_id = ?").bind(id).all(),
   ]);
   const existingLessons = written.results.map((c) => ({ label: lessonLabel(c), body: c.body }));
   const action = `/ow/matches/${id}/edit`;
   const form = (values, errors) => `
     <h2>edit game</h2>
-    ${renderMatchForm({ ...ctx, values, errors, action, submit: "save", autoItem: false, existingLessons })}
+    ${renderMatchForm({ ...ctx, values, errors, action, submit: "save", autoItem: false, existingLessons, matchId: id })}
     <form method="post" action="/ow/matches/${id}/delete" onsubmit="return confirm('Delete this game?')">
       <button type="submit" class="danger">delete game</button> <a href="/ow/matches/${id}">cancel</a>
     </form>`;
 
   if (request.method === "GET") {
-    return page("edit game", form(matchToValues(match, ctx, opponents.results.map((o) => o.hero_id)), {}));
+    const values = matchToValues(match, ctx, opponents.results.map((o) => o.hero_id));
+    values.grades = Object.fromEntries(reviews.results.map((r) => [String(r.card_id), r.grade]));
+    return page("edit game", form(values, {}));
   }
 
   const { values, errors, row } = parseMatchForm(await request.formData(), ctx);
@@ -166,9 +176,15 @@ export async function editMatch(request, env, id) {
          focus_total = ?, focus_note = ? WHERE id = ?`,
     ).bind(...bindRow(row), id);
 
+  // Grades: only cards the form showed are changed; one set back to "—" is
+  // cleared. A grade on a card the form didn't show is left as it was.
+  const cleared = row.shownCards.filter((cid) => !row.grades.some((g) => g.card_id === cid));
+
   await db.batch([
     update,
     db.prepare("DELETE FROM match_opponents WHERE match_id = ?").bind(id),
+    ...cleared.map((cid) =>
+      db.prepare("DELETE FROM card_reviews WHERE match_id = ? AND card_id = ?").bind(id, cid)),
     ...childStatements(db, row, id),
   ]);
 

@@ -225,7 +225,7 @@ export async function renderMatch(request, env, id) {
 
   if (!m) return notFound();
 
-  const [opponents, lessons] = await Promise.all([
+  const [opponents, lessons, graded] = await Promise.all([
     env.OW_DB.prepare(
       "SELECT h.name FROM match_opponents o JOIN heroes h ON h.id = o.hero_id WHERE o.match_id = ? ORDER BY h.name",
     ).bind(id).all().then((r) => r.results),
@@ -234,7 +234,15 @@ export async function renderMatch(request, env, id) {
        LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
        WHERE c.source_match_id = ? ORDER BY c.id`,
     ).bind(id).all().then((r) => r.results),
+    env.OW_DB.prepare(
+      `SELECT r.grade, c.kind, c.body, mp.name AS map, h.name AS vs FROM card_reviews r
+       JOIN cards c ON c.id = r.card_id
+       LEFT JOIN maps mp ON mp.id = c.map_id LEFT JOIN heroes h ON h.id = c.vs_hero_id
+       WHERE r.match_id = ? ORDER BY c.kind, c.id`,
+    ).bind(id).all().then((r) => r.results),
   ]);
+  const where = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");
+  const GRADE_WORDS = { applied: "applied", partly: "partly", missed: "missed", na: "didn't come up", again: "again" };
 
   const stack = m.stack_size === 1 ? "solo" : `stack of ${m.stack_size}`;
   const result = { W: "win", L: "loss", D: "draw" }[m.result] ?? "not recorded";
@@ -253,9 +261,12 @@ export async function renderMatch(request, env, id) {
 
     <h2>lessons</h2>
     ${lessons.length
-      ? `<ul>${lessons.map((c) => `<li><span class="muted">${escapeHtml(c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general")}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>`
+      ? `<ul>${lessons.map((c) => `<li><span class="muted">${escapeHtml(where(c))}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>`
       : `<p class="muted">no lessons from this game yet</p>`}
     ${m.note?.trim() ? `<p class="muted">old note</p><div class="body">${renderBody(m.note)}</div>` : ""}
+    ${graded.length ? `
+    <h2>cards graded</h2>
+    <ul>${graded.map((c) => `<li><strong>${GRADE_WORDS[c.grade]}</strong> <span class="muted">${escapeHtml(where(c))}</span> ${escapeHtml(c.body)}</li>`).join("")}</ul>` : ""}
 
     <h2>focus</h2>
     ${focus}
