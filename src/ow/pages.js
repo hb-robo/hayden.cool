@@ -6,6 +6,7 @@ import { scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
+import { percentChart } from "./chart.js";
 import { GRADE_WORDS, cardLabel } from "./cards.js";
 
 const RECENT_DAYS = 14;
@@ -413,6 +414,18 @@ export async function renderItem(request, env, id) {
     ${item.success_def ? `<p><span class="muted">success:</span> ${escapeHtml(item.success_def)}</p>` : ""}
     ${item.failure_def ? `<p><span class="muted">failure:</span> ${escapeHtml(item.failure_def)}</p>` : ""}
 
+    ${days.length ? percentChart({
+      label: `daily and 2-day % against the ${item.goal_pct}% goal`,
+      goal: item.goal_pct / 100,
+      series: [
+        { kind: "dots", points: days.map((d) => ({ value: d.correct / d.total, title: `${d.date}: ${pct(d.correct, d.total)} that day` })) },
+        { kind: "line", points: days.map((d, n) => {
+          const p = days[n - 1];
+          return p ? { value: (d.correct + p.correct) / (d.total + p.total), title: `${d.date}: ${pct(d.correct + p.correct, d.total + p.total)} over 2 days` } : { value: null };
+        }) },
+      ],
+    }) : ""}
+    ${days.length ? `<p class="muted legend">dots: each day's % · line: 2-day % · dashed: goal</p>` : ""}
     ${days.length
       ? `<div class="scroll"><table class="games">
       <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th>schedule</th></tr>${rows}

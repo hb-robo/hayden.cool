@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activity, breakdown, calendar, currentSeason, median, windows } from "../../src/ow/stats.js";
+import { activity, breakdown, calendar, currentSeason, heroDeltas, median, rolling, windows } from "../../src/ow/stats.js";
 
 // The sheet's 30 games by day ([Analysis] Dates), exported on 11/28.
 const PER_DAY = { "2026-11-10": 5, "2026-11-15": 7, "2026-11-19": 1, "2026-11-20": 3, "2026-11-21": 2, "2026-11-27": 3, "2026-11-28": 9 };
@@ -65,4 +65,21 @@ test("breakdown: games, share and win rate without draws, most played first", ()
     { key: "Ana", games: 1, W: 0, L: 1, D: 0, share: 1 / 6, winRate: 0 },
     { key: "Hazard", games: 1, W: 0, L: 0, D: 0, share: 1 / 6, winRate: null },
   ]);
+});
+
+test("hero deltas: last 30 days against the 30 before", () => {
+  const g = (played_on, hero, result) => ({ played_on, hero, result });
+  const rows = heroDeltas([
+    g("2026-11-28", "Wuyang", "W"), g("2026-10-30", "Wuyang", "L"), g("2026-10-29", "Wuyang", "W"),
+    g("2026-10-28", "Hazard", "W"), g("2026-09-29", "Hazard", "W"), g("2026-09-28", "Hazard", "L"),
+  ], "2026-11-28");
+  assert.deepEqual(rows.map((r) => [r.hero, r.before?.games ?? 0, r.now?.games ?? 0, r.now?.winRate ?? null]), [
+    ["Wuyang", 1, 2, 0.5],
+    ["Hazard", 1, 0, null], // 9/29 and 9/28 fall before the earlier window (9/30–10/29)
+  ]);
+});
+
+test("rolling win rate over decided games only", () => {
+  assert.deepEqual(rolling(["W", "L", "D", null, "W", "W"], 2), [0.5, 0.5, 1]);
+  assert.deepEqual(rolling(["W", "L"], 3), []);
 });
