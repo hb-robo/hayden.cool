@@ -4,7 +4,7 @@ import { DROP_EMPTY, FLAG_LEGEND, FORMATS, MODES, andList, formatShort, modeOf, 
 import { today } from "./match-form.js";
 import { scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
-import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
+import { eventLabel, loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
 import { filterFields, filterGames, readFilters } from "./filters.js";
 import { percentChart } from "./chart.js";
@@ -319,7 +319,6 @@ function winSection(goal, games) {
     ${leftOut}`;
 }
 
-const EVENTS = { learned: "learned", easy: "easy", good: "good", hard: "hard", lapse: "lapse" };
 
 export async function renderItem(request, env, id) {
   const db = env.OW_DB;
@@ -359,7 +358,7 @@ export async function renderItem(request, env, id) {
         <td>${d.correct}/${d.total}</td>
         <td>${pct(d.correct, d.total)}</td>
         <td>${prev ? pct(d.correct + prev.correct, d.total + prev.total) : ""}</td>
-        <td>${event ? `${EVENTS[event.event]}${event.interval ? ` → ${event.interval}d` : ""}` : ""}</td>
+        <td>${event ? eventLabel(event) : ""}</td>
       </tr>`;
   }).join("");
 

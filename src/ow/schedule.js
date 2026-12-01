@@ -28,22 +28,25 @@ export const MATURE_INTERVAL = 21;
 
 // Item review grades by how far the game's % lands from the goal, in points.
 // `min` is the lowest (pct - goal) that earns the grade; checked in order.
+// `credit` is the share of days past due that counts toward the next
+// interval, as in Anki: holding up after a longer gap is better evidence.
 export const GRADES = [
-  { grade: "easy", min: 15, factor: 3.5 },
-  { grade: "good", min: 0, factor: 2.5 },
-  { grade: "hard", min: -10, factor: 1.2 },
+  { grade: "easy", min: 15, factor: 3.5, credit: 1 },
+  { grade: "good", min: 0, factor: 2.5, credit: 0.5 },
+  { grade: "hard", min: -10, factor: 1.2, credit: 0 },
 ];
 
 // Card review grades. Anything not listed (missed, again) is a lapse.
 export const CARD_GRADES = {
-  applied: { grade: "good", factor: 2.5 },
-  partly: { grade: "hard", factor: 1.2 },
+  applied: { grade: "good", factor: 2.5, credit: 0.5 },
+  partly: { grade: "hard", factor: 1.2, credit: 0 },
 };
 
 
-// Next interval after a passed review. With a first interval of 7 and the
-// smallest factor 1.2, every passed review lengthens the interval.
-const grow = (interval, factor) => Math.round(interval * factor);
+// Next interval after a passed review, `late` days after it was due. With
+// a first interval of 7 and the smallest factor 1.2, every passed review
+// lengthens the interval.
+export const grow = (interval, factor, late = 0, credit = 0) => Math.round((interval + credit * late) * factor);
 
 // Group observations by play day, keeping their order.
 function byDay(observations) {
@@ -92,14 +95,15 @@ function replay(days, today, { learned, review, lapsesEarly = () => false }) {
     const early = day.date < due ? day.obs.find(lapsesEarly) : null;
     if (day.date < due && !early) continue;
 
-    const { grade, factor, ...details } = review(early ?? day.obs[0]);
+    const { grade, factor, credit, ...details } = review(early ?? day.obs[0]);
+    const late = Math.max(daysBetween(due, day.date), 0);
 
     if (grade !== "lapse") {
-      interval = grow(interval, factor);
+      interval = grow(interval, factor, late, credit);
       due = addDays(day.date, interval);
-      history.push({ date: day.date, event: grade, ...details, interval, due });
+      history.push({ date: day.date, event: grade, ...details, late, interval, due });
     } else {
-      history.push({ date: day.date, event: "lapse", ...details });
+      history.push({ date: day.date, event: "lapse", ...details, late });
       phase = "learning";
       interval = null;
       due = null;
@@ -155,7 +159,7 @@ export function scheduleItem(item, games, today) {
     review(game) {
       const g = GRADES.find((x) => atLeast(game.correct, game.total, goal + x.min));
       const p = pct(game.correct, game.total);
-      return g ? { grade: g.grade, factor: g.factor, pct: p } : { grade: "lapse", pct: p };
+      return g ? { grade: g.grade, factor: g.factor, credit: g.credit, pct: p } : { grade: "lapse", pct: p };
     },
   });
 }
@@ -174,7 +178,7 @@ export function scheduleCard(reviews, today) {
 
     review(r) {
       const g = CARD_GRADES[r.grade];
-      return g ? { grade: g.grade, factor: g.factor, as: r.grade } : { grade: "lapse", as: r.grade };
+      return g ? { grade: g.grade, factor: g.factor, credit: g.credit, as: r.grade } : { grade: "lapse", as: r.grade };
     },
 
     lapsesEarly: (r) => r.grade === "again",
