@@ -283,6 +283,18 @@ input.narrow {
 .cal td.n3 { background: #c8c8c8; }
 .cal td.n4 { background: #b0b0b0; }
 
+.chart {
+  display: block;
+  margin: .5rem 0;
+  max-width: 100%;
+}
+
+.chart .grid { stroke: #e2e2e2; stroke-width: 1; }
+.chart .tick { fill: #666; font-size: 11px; text-anchor: end; }
+.chart .goal { stroke: #888; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.chart .line { fill: none; stroke: #111; stroke-width: 2; stroke-linejoin: round; }
+.chart .dot { fill: #111; stroke: #fafafa; stroke-width: 2; }
+
 .lessons {
   border: 0;
   margin: 0 0 .75rem;

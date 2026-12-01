@@ -1,6 +1,7 @@
 import { escapeHtml } from "../shared/html.js";
 import { addDays, daysBetween, today } from "./dates.js";
-import { activity, breakdown, calendar, windows } from "./stats.js";
+import { percentChart } from "./chart.js";
+import { activity, breakdown, calendar, heroDeltas, rolling, windows } from "./stats.js";
 import { QUEUES, page } from "./view.js";
 
 const pct = (x) => (x === null ? "" : `${Math.round(100 * x)}%`);
@@ -19,8 +20,9 @@ export async function renderStats(env, url) {
   const [games, seasons] = await Promise.all([
     db.prepare(
       `SELECT m.played_on, m.queue, m.stack_size, m.result, m.is_complete,
-         h.name AS hero, h.role, mp.name AS map, mp.mode_type
-       FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id`,
+         h.name AS hero, h.role, mp.id AS map_id, mp.name AS map, mp.mode_type
+       FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id
+       ORDER BY m.played_on, m.id`,
     ).all().then((r) => r.results),
     db.prepare("SELECT id, name, starts_on, ends_on FROM seasons ORDER BY starts_on").all().then((r) => r.results),
   ]);
@@ -65,6 +67,7 @@ export async function renderStats(env, url) {
   const section = (title, rows, label = (r) => escapeHtml(r.key)) => rows.length ? `
       <tr class="day"><th colspan="5">${title}</th></tr>
       ${rows.map((r) => `<tr><td>${label(r)}</td><td class="num">${r.games}</td><td class="num">${pct(r.share)}</td><td class="num">${record(r)}</td><td class="num">${pct(r.winRate)}</td></tr>`).join("")}` : "";
+  const mapIds = new Map(games.map((g) => [g.map, g.map_id]));
   const roleOf = new Map(counted.map((g) => [g.hero, g.role.toLowerCase()]));
 
   const filters = `
@@ -76,6 +79,22 @@ export async function renderStats(env, url) {
       <input type="date" name="to" value="${custom ? range.to : ""}" aria-label="to">
       <button type="submit">show</button> <a href="/ow/stats">clear</a>
     </form>`;
+
+  // Trends: complete games in any queue, whatever the breakdown shows.
+  const complete = games.filter((g) => g.is_complete);
+  const deltas = heroDeltas(complete, now);
+  const cell = (r) => `<td class="num">${r?.games ?? ""}</td><td class="num">${r ? pct(r.winRate) : ""}</td>`;
+  const deltaRows = deltas.map((d) => `<tr><td>${escapeHtml(d.hero)}</td>${cell(d.before)}${cell(d.now)}</tr>`).join("");
+  const roles = ["Tank", "Damage", "Support"].map((role) => {
+    const results = complete.filter((g) => g.role === role).map((g) => g.result);
+    const decided = results.filter((r) => r === "W" || r === "L").length;
+    if (!decided) return "";
+    const line = rolling(results);
+    const name = role.toLowerCase();
+    if (!line.length) return `<p class="muted">${name}: ${decided} ${decided === 1 ? "win or loss" : "wins and losses"} so far; the line starts at 20.</p>`;
+    return `<p>${name} <span class="muted">· last 20: ${pct(line.at(-1))}</span></p>
+    ${percentChart({ label: `${name} win rate over the last 20 games`, series: [{ kind: "line", points: line.map((v, i) => ({ value: v, title: `games ${i + 1}–${i + 20}: ${pct(v)}` })) }] })}`;
+  }).join("");
 
   return page(
     "stats",
@@ -101,8 +120,17 @@ export async function renderStats(env, url) {
       ${queue ? "" : section("queue", breakdown(counted, (g) => QUEUES[g.queue]))}
       ${section("group", breakdown(counted, (g) => (g.stack_size === 1 ? "solo" : `stack of ${g.stack_size}`)))}
       ${section("mode", breakdown(counted, (g) => g.mode_type.toLowerCase()))}
-      ${section("map", breakdown(counted, (g) => g.map))}
+      ${section("map", breakdown(counted, (g) => g.map), (r) => `<a href="/ow/maps/${mapIds.get(r.key)}">${escapeHtml(r.key)}</a>`)}
     </table></div>
-    <p class="muted">win % leaves out draws.</p>` : ""}`,
+    <p class="muted">win % leaves out draws.</p>` : ""}
+
+    <h2>trends</h2>
+    ${deltas.length ? `<div class="scroll"><table class="games">
+      <tr class="head"><th></th><th class="num" colspan="2">30 days before</th><th class="num" colspan="2">last 30 days</th></tr>
+      <tr class="head"><th>hero</th><th class="num">games</th><th class="num">win %</th><th class="num">games</th><th class="num">win %</th></tr>
+      ${deltaRows}
+    </table></div>` : `<p class="muted">no complete games in the last 60 days.</p>`}
+    <p class="muted">Win rate over each 20 games with a result, by role. Complete games, any queue.</p>
+    ${roles || `<p class="muted">no wins or losses yet.</p>`}`,
   );
 }

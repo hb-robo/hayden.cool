@@ -6,6 +6,7 @@ import { scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
+import { percentChart } from "./chart.js";
 import { GRADE_WORDS, cardLabel } from "./cards.js";
 
 const RECENT_DAYS = 14;
@@ -23,7 +24,7 @@ async function itemsWithSchedules(db) {
 const itemName = (i) => escapeHtml(i.short_name ?? i.title);
 
 const MATCH_COLUMNS = `
-  m.id, m.played_on, m.queue, m.stack_size, m.result, m.note,
+  m.id, m.played_on, m.map_id, m.queue, m.stack_size, m.result, m.note,
   m.focus_item_id, m.focus_correct, m.focus_total, m.focus_note, m.has_lesson, m.is_complete,
   mp.name AS map, mp.mode_type, h.name AS hero, h.role,
   p.title AS focus_title, p.short_name AS focus_short, p.goal_pct AS focus_goal`;
@@ -257,7 +258,7 @@ export async function renderMatch(request, env, id) {
 
   return page(
     `${m.map}, ${m.played_on}`,
-    `<h2>${m.played_on} ${weekday(m.played_on)} · ${escapeHtml(m.map)}</h2>
+    `<h2>${m.played_on} ${weekday(m.played_on)} · <a href="/ow/maps/${m.map_id}">${escapeHtml(m.map)}</a></h2>
     <p>${escapeHtml(m.hero)} <span class="muted">(${m.role.toLowerCase()})</span> · ${escapeHtml(m.mode_type.toLowerCase())} · ${QUEUES[m.queue]} · ${stack} · ${result}</p>
     ${m.is_complete ? "" : `<p class="muted"><span class="flag">○</span> needs ${andList(missing(m))}: left out of game stats until then</p>`}
 
@@ -413,6 +414,18 @@ export async function renderItem(request, env, id) {
     ${item.success_def ? `<p><span class="muted">success:</span> ${escapeHtml(item.success_def)}</p>` : ""}
     ${item.failure_def ? `<p><span class="muted">failure:</span> ${escapeHtml(item.failure_def)}</p>` : ""}
 
+    ${days.length ? percentChart({
+      label: `daily and 2-day % against the ${item.goal_pct}% goal`,
+      goal: item.goal_pct / 100,
+      series: [
+        { kind: "dots", points: days.map((d) => ({ value: d.correct / d.total, title: `${d.date}: ${pct(d.correct, d.total)} that day` })) },
+        { kind: "line", points: days.map((d, n) => {
+          const p = days[n - 1];
+          return p ? { value: (d.correct + p.correct) / (d.total + p.total), title: `${d.date}: ${pct(d.correct + p.correct, d.total + p.total)} over 2 days` } : { value: null };
+        }) },
+      ],
+    }) : ""}
+    ${days.length ? `<p class="muted legend">dots: each day's % · line: 2-day % · dashed: goal</p>` : ""}
     ${days.length
       ? `<div class="scroll"><table class="games">
       <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th>schedule</th></tr>${rows}
