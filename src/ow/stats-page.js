@@ -3,7 +3,8 @@ import { addDays, daysBetween, today } from "./dates.js";
 import { percentChart } from "./chart.js";
 import { activity, breakdown, calendar, heroDeltas, rolling, windows } from "./stats.js";
 import { filterFields, filterGames, filterQuery, readFilters } from "./filters.js";
-import { DROP_EMPTY, FORMATS, MODES, modeOf, page } from "./view.js";
+import { DROP_EMPTY, FORMATS, MODES, TIP_SCRIPT, modeOf, page } from "./view.js";
+import { heroSection } from "./hero-section.js";
 
 const pct = (x) => (x === null ? "" : `${Math.round(100 * x)}%`);
 const num = (x) => (x === null ? "–" : String(Math.round(x * 10) / 10));
@@ -24,7 +25,7 @@ export async function renderStats(env, url) {
   const now = today();
   const [everything, seasons] = await Promise.all([
     db.prepare(
-      `SELECT m.played_on, m.format, m.competitive, m.stack_size, m.result, m.is_complete,
+      `SELECT m.id, m.played_on, m.format, m.competitive, m.stack_size, m.result, m.is_complete,
          m.main_hero_id AS hero_id, h.name AS hero, h.role, mp.id AS map_id, mp.name AS map, mp.mode_type
        FROM matches_v m JOIN heroes h ON h.id = m.main_hero_id JOIN maps mp ON mp.id = m.map_id
        ORDER BY m.played_on, m.id`,
@@ -120,6 +121,8 @@ export async function renderStats(env, url) {
       ${weeks}
     </table></div>
 
+    ${await heroSection(db, games)}
+
     <h2>breakdown</h2>
     <p class="muted">${range.from} to ${range.to} · ${counted.length} ${counted.length === 1 ? "game" : "games"}${left ? ` · <a href="/ow/matches?incomplete=1&amp;from=${range.from}&amp;to=${range.to}${filterQuery(f)}">${left} incomplete</a> left out` : ""}</p>
     ${counted.length ? `<div class="scroll"><table class="games breakdown">
@@ -141,6 +144,7 @@ export async function renderStats(env, url) {
       ${deltaRows}
     </table></div>` : `<p class="muted">no complete games in the last 60 days.</p>`}
     <p class="muted">Win rate over each 20 games with a result, by role. Complete games.</p>
-    ${roles || `<p class="muted">no wins or losses yet.</p>`}`,
+    ${roles || `<p class="muted">no wins or losses yet.</p>`}
+    ${TIP_SCRIPT}`,
   );
 }

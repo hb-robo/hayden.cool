@@ -12,7 +12,14 @@ export async function loadSchedules(db, items, date = today()) {
   const byItem = new Map(items.map((i) => [i.id, []]));
   for (const g of games.results) byItem.get(g.focus_item_id)?.push(g);
 
-  return new Map(items.map((i) => [i.id, scheduleItem(i, byItem.get(i.id), date)]));
+  // atGoal: whether the item's last counted play day met its goal.
+  return new Map(items.map((i) => {
+    const games = byItem.get(i.id).filter((g) => g.total > 0);
+    const last = games.filter((g) => g.played_on === games.at(-1)?.played_on);
+    const correct = last.reduce((n, g) => n + g.correct, 0);
+    const total = last.reduce((n, g) => n + g.total, 0);
+    return [i.id, { ...scheduleItem(i, byItem.get(i.id), date), atGoal: total > 0 && correct * 100 >= i.goal_pct * total }];
+  }));
 }
 
 // Items to practice now: due first (most overdue first), then learning.

@@ -30,3 +30,16 @@ export function percentChart({ label, series, goal = null, width = 560, height =
 
   return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(label)}">${grid}${guide}${marks}</svg>`;
 }
+
+// A small range bar for a difference from an average: the centre tick is
+// the average, the dot the estimate, the line its range. Values are
+// fractions (0.05 = 5 points), drawn on ±20 points and clamped there.
+export function rangeBar({ delta, lo, hi }, title) {
+  const w = 120, h = 14, mid = w / 2;
+  const x = (v) => Math.round(Math.max(4, Math.min(w - 4, mid + (v / 0.2) * (mid - 4))) * 10) / 10;
+  return `<svg class="range" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeHtml(title)}"><title>${escapeHtml(title)}</title>
+    <line x1="${mid}" x2="${mid}" y1="1" y2="${h - 1}" class="avg"/>
+    <line x1="${x(lo)}" x2="${x(hi)}" y1="${h / 2}" y2="${h / 2}" class="line"/>
+    <circle cx="${x(delta)}" cy="${h / 2}" r="4" class="dot"/>
+  </svg>`;
+}

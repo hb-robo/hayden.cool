@@ -25,7 +25,12 @@ export async function loadCards(db, date = today()) {
     byCard.get(r.card_id).push(r);
   }
 
-  return cards.results.map((c) => ({ ...c, state: scheduleCard(byCard.get(c.id) ?? [], date) }));
+  // atGoal: whether the card's last grade (not counting "didn't come up") was applied.
+  return cards.results.map((c) => {
+    const reviews = byCard.get(c.id) ?? [];
+    const last = reviews.filter((r) => r.grade !== "na").at(-1);
+    return { ...c, state: { ...scheduleCard(reviews, date), atGoal: last?.grade === "applied" } };
+  });
 }
 
 export const cardLabel = (c) => (c.kind === "map" ? c.map : c.kind === "matchup" ? `vs ${c.vs}` : "general");

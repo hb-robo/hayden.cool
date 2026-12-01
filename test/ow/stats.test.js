@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activity, breakdown, calendar, currentSeason, heroDeltas, median, rolling, windows } from "../../src/ow/stats.js";
+import { activity, breakdown, calendar, coverage, currentSeason, gap, habits, heroDeltas, heroResults, median, rolling, settled, windows } from "../../src/ow/stats.js";
 
 // The sheet's 30 games by day ([Analysis] Dates), exported on 11/28.
 const PER_DAY = { "2026-11-10": 5, "2026-11-15": 7, "2026-11-19": 1, "2026-11-20": 3, "2026-11-21": 2, "2026-11-27": 3, "2026-11-28": 9 };
@@ -82,4 +82,57 @@ test("hero deltas: last 30 days against the 30 before", () => {
 test("rolling win rate over decided games only", () => {
   assert.deepEqual(rolling(["W", "L", "D", null, "W", "W"], 2), [0.5, 0.5, 1]);
   assert.deepEqual(rolling(["W", "L"], 3), []);
+});
+
+const results = (hero, role, w, l, d = 0) => [
+  ...Array(w).fill({ hero, role, result: "W" }), ...Array(l).fill({ hero, role, result: "L" }), ...Array(d).fill({ hero, role, result: "D" }),
+];
+const round = (x) => Math.round(x * 1000) / 1000;
+
+test("hero results: pulled toward the role's average, with an 80% range", () => {
+  const roles = heroResults([...results("Wuyang", "Support", 8, 5), ...results("Ana", "Support", 2, 4)]);
+  assert.equal(roles.length, 1);
+  const [support] = roles;
+  assert.equal(round(support.avg), round(10 / 19));
+  const [wuyang, ana] = support.heroes;
+  // (8 + 20 × 10/19) / (13 + 20) − 10/19
+  assert.equal(round(wuyang.result.delta), round((8 + 20 * (10 / 19)) / 33 - 10 / 19));
+  assert.ok(wuyang.result.lo < 0 && wuyang.result.hi > wuyang.result.delta);
+  assert.ok(ana.result.delta < 0);
+  // More games, narrower range.
+  const many = heroResults([...results("Wuyang", "Support", 80, 50), ...results("Ana", "Support", 20, 40)])[0].heroes[0].result;
+  assert.ok(many.hi - many.lo < wuyang.result.hi - wuyang.result.lo);
+});
+
+test("hero results: a lone hero in a role gets its raw win rate; no results gives null", () => {
+  const roles = heroResults([...results("Hazard", "Tank", 3, 1), ...results("Shion", "Damage", 0, 0, 1)]);
+  assert.deepEqual(roles.map((r) => r.role), ["Tank", "Damage"]);
+  assert.equal(roles[0].avg, null);
+  assert.deepEqual(roles[0].heroes[0].result, { raw: 0.75 });
+  assert.equal(roles[1].heroes[0].result, null);
+});
+
+test("habits: mature 1, scheduled 2/3, learning at goal 1/3; items and cards weigh the same", () => {
+  const s = (status, mature = false, atGoal = false) => ({ status, mature, atGoal });
+  assert.deepEqual([s("scheduled", true), s("due", true), s("scheduled"), s("due"), s("learning", false, true), s("learning")].map(settled), [1, 1, 2 / 3, 2 / 3, 1 / 3, 0]);
+  assert.equal(habits([], []), null);
+  assert.equal(habits([s("scheduled", true)], []), 1);
+  assert.equal(habits([s("scheduled", true)], [s("learning"), s("learning")]), 0.5); // (1 + 0) / 2, not 1/3
+});
+
+test("coverage: maps and enemies played, and how many have a mature card", () => {
+  const games = [{ id: 1, map_id: 10 }, { id: 2, map_id: 10 }, { id: 3, map_id: 11 }];
+  const vs = new Map([[1, [5]], [3, [5, 6]]]);
+  const card = (kind, target, mature) => ({ kind, map_id: kind === "map" ? target : null, vs_hero_id: kind === "matchup" ? target : null, state: { mature } });
+  assert.deepEqual(coverage(games, vs, [card("map", 10, true), card("map", 11, false), card("matchup", 6, true), card("map", 99, true)]), { covered: 2, played: 4 });
+});
+
+test("gap: a line only when habits and results clearly disagree", () => {
+  assert.equal(gap({ delta: 0.03, lo: -0.08 }, 0.75), "habits ahead of results");
+  assert.equal(gap({ delta: 0.08, lo: -0.02 }, 0.75), null);
+  assert.equal(gap({ delta: 0.12, lo: 0.02 }, 0.2), "results ahead of habits");
+  assert.equal(gap({ delta: 0.12, lo: -0.01 }, 0.2), null);
+  assert.equal(gap({ raw: 0.75 }, 0.9), null);
+  assert.equal(gap(null, 0.9), null);
+  assert.equal(gap({ delta: 0, lo: -0.1 }, null), null);
 });
