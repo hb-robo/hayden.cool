@@ -84,12 +84,12 @@ async function handleImport(request, env) {
     ...plan.matches.map((m) =>
       db.prepare(
         `INSERT INTO matches
-           (played_on, map_id, queue, stack_size, main_hero_id, note,
+           (played_on, map_id, format, competitive, stack_size, main_hero_id, note,
             focus_item_id, focus_correct, focus_total, focus_note)
-         VALUES (?, ?, ?, ?, ?, ?,
+         VALUES (?, ?, ?, ?, ?, ?, ?,
            (SELECT id FROM practice_items WHERE title = ?), ?, ?, ?)`,
       ).bind(
-        m.playedOn, m.mapId, m.queue, m.stackSize, m.heroId, m.note,
+        m.playedOn, m.mapId, m.format, m.competitive, m.stackSize, m.heroId, m.note,
         m.focus?.itemTitle ?? null, m.focus?.correct ?? null,
         m.focus?.total ?? null, m.focus?.note ?? null,
       ),

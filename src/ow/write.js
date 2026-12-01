@@ -12,7 +12,7 @@ import { cardLabel, loadCards } from "./cards.js";
 import { loadSchedules, practiceOrder } from "./schedules.js";
 import { notFound, page } from "./view.js";
 
-const COLUMNS = `played_on, map_id, queue, stack_size, main_hero_id, result, note,
+const COLUMNS = `played_on, map_id, format, competitive, stack_size, main_hero_id, result, note,
   focus_item_id, focus_correct, focus_total, focus_note`;
 
 async function lookups(db) {
@@ -35,7 +35,7 @@ async function lookups(db) {
 }
 
 const bindRow = (row) => [
-  row.played_on, row.map_id, row.queue, row.stack_size, row.main_hero_id, row.result,
+  row.played_on, row.map_id, row.format, row.competitive, row.stack_size, row.main_hero_id, row.result,
   row.note ?? null, row.focus_item_id, row.focus_correct, row.focus_total, row.focus_note,
 ];
 
@@ -61,14 +61,14 @@ function childStatements(db, row, matchId) {
   ];
 }
 
-// The log form for a new game: date is today, and queue, stack and hero
+// The log form for a new game: date is today, and format, quick play, stack and hero
 // carry over from the last game logged, with that hero's usual focus item.
 export async function newMatchForm(env, values = null, errors = {}) {
   const ctx = await lookups(env.OW_DB);
 
   if (!values) {
     const last = await env.OW_DB.prepare(
-      `SELECT m.queue, m.stack_size, h.name AS hero FROM matches m
+      `SELECT m.format, m.competitive, m.stack_size, h.name AS hero FROM matches m
        JOIN heroes h ON h.id = m.main_hero_id ORDER BY m.id DESC LIMIT 1`,
     ).first();
     const hero = last?.hero ?? "";
@@ -77,7 +77,8 @@ export async function newMatchForm(env, values = null, errors = {}) {
       played_on: today(),
       map: "",
       hero,
-      queue: last?.queue ?? "comp_5v5",
+      format: last?.format ?? "5v5_role",
+      qp: last && !last.competitive ? "1" : "",
       stack_size: String(last?.stack_size ?? 1),
       result: "",
       vs: "",
@@ -109,7 +110,7 @@ export async function createMatch(request, env) {
   const db = env.OW_DB;
   const [inserted] = await db.batch([
     db.prepare(
-      `INSERT INTO matches (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO matches (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     ).bind(...bindRow(row)),
     ...childStatements(db, row, "(SELECT max(id) FROM matches)"),
   ]);
@@ -161,15 +162,15 @@ export async function editMatch(request, env, id) {
   // lesson rows add cards, and the vs list is replaced.
   const update = row.note === undefined
     ? db.prepare(
-      `UPDATE matches SET played_on = ?, map_id = ?, queue = ?, stack_size = ?,
+      `UPDATE matches SET played_on = ?, map_id = ?, format = ?, competitive = ?, stack_size = ?,
          main_hero_id = ?, result = ?, focus_item_id = ?, focus_correct = ?,
          focus_total = ?, focus_note = ? WHERE id = ?`,
     ).bind(
-      row.played_on, row.map_id, row.queue, row.stack_size, row.main_hero_id, row.result,
+      row.played_on, row.map_id, row.format, row.competitive, row.stack_size, row.main_hero_id, row.result,
       row.focus_item_id, row.focus_correct, row.focus_total, row.focus_note, id,
     )
     : db.prepare(
-      `UPDATE matches SET played_on = ?, map_id = ?, queue = ?, stack_size = ?,
+      `UPDATE matches SET played_on = ?, map_id = ?, format = ?, competitive = ?, stack_size = ?,
          main_hero_id = ?, result = ?, note = ?, focus_item_id = ?, focus_correct = ?,
          focus_total = ?, focus_note = ? WHERE id = ?`,
     ).bind(...bindRow(row), id);
