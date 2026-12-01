@@ -71,3 +71,32 @@ export function focusLabel(match) {
 
   return `${name} ${pct}%${met ? " ✓" : ""}`;
 }
+
+// A header (or any label) with an explanation that opens on hover, focus or
+// tap. Needs TIP_SCRIPT once on the page.
+export const tip = (label, text) =>
+  `<span class="tip" tabindex="0" data-tip="${escapeHtml(text)}">${escapeHtml(label)}</span>`;
+
+// One shared box for every tip on the page. It's attached to the page, not
+// the table, so a table's scroll box can't clip it; it stays on screen.
+export const TIP_SCRIPT = `<script>
+  (() => {
+    const box = Object.assign(document.createElement("div"), { className: "tipbox", hidden: true });
+    document.body.append(box);
+    const show = (e) => {
+      const r = e.target.getBoundingClientRect();
+      box.textContent = e.target.dataset.tip;
+      box.hidden = false;
+      const left = Math.min(r.left, document.documentElement.clientWidth - box.offsetWidth - 8);
+      box.style.left = (window.scrollX + Math.max(left, 8)) + "px";
+      box.style.top = (window.scrollY + r.bottom + 6) + "px";
+    };
+    const hide = () => { box.hidden = true; };
+    for (const t of document.querySelectorAll(".tip")) {
+      t.addEventListener("mouseenter", show);
+      t.addEventListener("focus", show);
+      t.addEventListener("mouseleave", hide);
+      t.addEventListener("blur", hide);
+    }
+  })();
+</script>`;

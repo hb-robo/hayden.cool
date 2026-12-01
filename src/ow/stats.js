@@ -96,3 +96,70 @@ export function rolling(results, n = 20) {
   const decided = results.filter((r) => r === "W" || r === "L");
   return decided.slice(n - 1).map((_, i) => decided.slice(i, i + n).filter((r) => r === "W").length / n);
 }
+
+// ---------- hero skill ----------
+
+const ROLE_ORDER = ["Tank", "Damage", "Support"];
+const Z80 = 1.2816; // an 80% range
+
+// Results per hero against their role's average win rate (draws left out).
+// Each hero starts as if it had `prior` games at the role's average, so a
+// few games stay near it. A role with one hero has nothing to compare
+// against, so that hero gets its raw win rate. `games` have hero, role and
+// result. Returns roles in order, each with its heroes, most games first.
+export function heroResults(games, prior = 20) {
+  return ROLE_ORDER.map((role) => {
+    const mine = games.filter((g) => g.role === role);
+    const heroes = breakdown(mine, (g) => g.hero);
+    const decided = heroes.filter((h) => h.W + h.L);
+    const W = decided.reduce((n, h) => n + h.W, 0);
+    const L = decided.reduce((n, h) => n + h.L, 0);
+    const avg = W + L ? W / (W + L) : null;
+    return {
+      role,
+      avg: decided.length > 1 ? avg : null,
+      heroes: heroes.map((h) => {
+        const n = h.W + h.L;
+        if (!n) return { ...h, result: null };
+        if (decided.length === 1) return { ...h, result: { raw: h.W / n } };
+        const p = (h.W + avg * prior) / (n + prior);
+        const se = Math.sqrt((p * (1 - p)) / (n + prior));
+        return { ...h, result: { delta: p - avg, lo: p - Z80 * se - avg, hi: p + Z80 * se - avg } };
+      }),
+    };
+  }).filter((r) => r.heroes.length);
+}
+
+// How settled a schedule is: mature 1, scheduled (or due) 2/3, learning
+// that was at its goal last time 1/3, otherwise 0.
+export const settled = (s) => (s.status !== "learning" ? (s.mature ? 1 : 2 / 3) : s.atGoal ? 1 / 3 : 0);
+
+// The habits score: items and cards each averaged, then the two averaged
+// (either alone if the other has none). Null with neither.
+export function habits(items, cards) {
+  const mean = (xs) => (xs.length ? xs.reduce((n, s) => n + settled(s), 0) / xs.length : null);
+  const parts = [mean(items), mean(cards)].filter((x) => x !== null);
+  return parts.length ? parts.reduce((a, b) => a + b) / parts.length : null;
+}
+
+// Maps and matchups played (each game's map, each enemy in its vs) and how
+// many have a mature card. `cards` are this hero's, with state.
+export function coverage(games, opponentsOf, cards) {
+  const played = new Set();
+  for (const g of games) {
+    played.add(`map:${g.map_id}`);
+    for (const id of opponentsOf.get(g.id) ?? []) played.add(`vs:${id}`);
+  }
+  const mature = new Set(cards.filter((c) => c.state.mature)
+    .map((c) => (c.kind === "map" ? `map:${c.map_id}` : `vs:${c.vs_hero_id}`)));
+  return { covered: [...played].filter((t) => mature.has(t)).length, played: played.size };
+}
+
+// A line for heroes whose two scores disagree: strong habits without
+// results above average yet, or clearly better results than habits.
+export function gap(result, habit) {
+  if (!result || result.delta === undefined || habit === null) return null;
+  if (habit >= 0.6 && result.delta < 0.05) return "habits ahead of results";
+  if (habit < 0.3 && result.lo > 0) return "results ahead of habits";
+  return null;
+}

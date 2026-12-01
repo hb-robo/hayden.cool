@@ -295,6 +295,30 @@ input.narrow {
 .chart .line { fill: none; stroke: #111; stroke-width: 2; stroke-linejoin: round; }
 .chart .dot { fill: #111; stroke: #fafafa; stroke-width: 2; }
 
+.range { vertical-align: middle; }
+.normal { font-weight: 400; }
+.range .avg { stroke: #bbb; stroke-width: 1; }
+.range .line { stroke: #111; stroke-width: 2; stroke-linecap: round; }
+.range .dot { fill: #111; stroke: #fafafa; stroke-width: 2; }
+
+.tip {
+  cursor: help;
+  text-decoration: underline dotted #999;
+  text-underline-offset: 3px;
+}
+
+.tipbox {
+  background: #fff;
+  border: 1px solid #111;
+  color: #111;
+  font-size: .85em;
+  line-height: 1.4;
+  max-width: 30ch;
+  padding: .5rem .6rem;
+  position: absolute;
+  z-index: 1;
+}
+
 .lessons {
   border: 0;
   margin: 0 0 .75rem;
