@@ -72,7 +72,7 @@ test("the history says which grade drove each review", () => {
 
 test("a na on the due day isn't the review: the next real grade is", () => {
   const s = scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-09", "na"), r("2026-11-11", "applied")], "2026-11-11");
-  assert.equal(events(s).at(-1), "2026-11-11 good 18d");
+  assert.equal(events(s).at(-1), "2026-11-11 good 20d"); // 2 days late: (7 + 2/2) × 2.5
 });
 
 test("after a lapse, the card relearns from that day: applied the next day isn't enough", () => {
@@ -118,4 +118,14 @@ test("again lapses a card even before it's due; other early grades still don't c
 test("an early again after an applied that day still lapses", () => {
   const s = scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-05", "applied"), r("2026-11-05", "again")], "2026-11-05");
   assert.equal(events(s).at(-1), "2026-11-05 lapse");
+});
+
+test("late cards are credited like items: applied gets half the days late, partly none", () => {
+  // Learned 11/02, due 11/09; graded 11/30, 21 days late.
+  const late = (grade) => scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-30", grade)], "2026-11-30");
+  assert.equal(events(late("applied")).at(-1), "2026-11-30 good 44d"); // (7 + 10.5) × 2.5
+  assert.equal(events(late("partly")).at(-1), "2026-11-30 hard 8d");   // 7 × 1.2
+  // An early "again" isn't late at all.
+  const early = scheduleCard([...learned("2026-11-01", "2026-11-02"), r("2026-11-05", "again")], "2026-11-05");
+  assert.equal(early.history.at(-1).late, 0);
 });

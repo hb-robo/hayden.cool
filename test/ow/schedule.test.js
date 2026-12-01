@@ -116,7 +116,7 @@ test("a 0/0 game isn't a review: the next counted game is", () => {
     g("2026-11-09", 0, 0),
     g("2026-11-12", 9, 10),
   ], "2026-11-12");
-  assert.deepEqual(events(s).at(-1), "2026-11-12 good 18d");
+  assert.deepEqual(events(s).at(-1), "2026-11-12 good 21d"); // 3 days late: (7 + 3/2) × 2.5 = 21.25
 });
 
 test("after a lapse, learning starts over and the failed day is its first day", () => {
@@ -155,4 +155,24 @@ test("no games: learning, empty history", () => {
   assert.deepEqual(scheduleItem(item(75), [], "2026-11-28"), {
     status: "learning", mature: false, interval: null, due: null, overdue: 0, history: [],
   });
+});
+
+test("a late review is credited by grade: easy all the days late, good half, hard none", () => {
+  // Learned 11/02, due 11/09; reviewed 11/30, 21 days late.
+  const late = (correct) => scheduleItem(item(80), [...learnedOn("2026-11-01", "2026-11-02"), g("2026-11-30", correct, 10)], "2026-11-30");
+  assert.equal(events(late(10)).at(-1), "2026-11-30 easy 98d"); // (7 + 21) × 3.5
+  assert.equal(events(late(8)).at(-1), "2026-11-30 good 44d");  // (7 + 10.5) × 2.5 = 43.75
+  assert.equal(events(late(7)).at(-1), "2026-11-30 hard 8d");   // 7 × 1.2 = 8.4
+  assert.equal(late(8).history.at(-1).late, 21);
+
+  const onTime = scheduleItem(item(80), [...learnedOn("2026-11-01", "2026-11-02"), g("2026-11-09", 8, 10)], "2026-11-09");
+  assert.equal(events(onTime).at(-1), "2026-11-09 good 18d");
+  assert.equal(onTime.history.at(-1).late, 0);
+});
+
+test("failing a late review still lapses to learning", () => {
+  const s = scheduleItem(item(80), [...learnedOn("2026-11-01", "2026-11-02"), g("2026-11-30", 5, 10)], "2026-11-30");
+  assert.equal(s.status, "learning");
+  assert.deepEqual(events(s).at(-1), "2026-11-30 lapse");
+  assert.equal(s.history.at(-1).late, 21);
 });

@@ -2,7 +2,7 @@ import { isAuthenticated, requireAdmin } from "../shared/auth.js";
 import { escapeHtml } from "../shared/html.js";
 import { redirect } from "../shared/http.js";
 import { GRADE_WORDS, cardLabel, loadCards, parseCardForm } from "./cards.js";
-import { stateLabel } from "./schedules.js";
+import { eventLabel, stateLabel } from "./schedules.js";
 import { notFound, page } from "./view.js";
 
 const rank = (c) => ({ due: 0, learning: 1, scheduled: 2 })[c.state.status];
@@ -67,7 +67,7 @@ export async function renderCard(request, env, id) {
         <td>${r.played_on}</td>
         <td><a href="/ow/matches/${r.id}">${escapeHtml(r.map)}</a></td>
         <td>${GRADE_WORDS[r.grade]}</td>
-        <td>${h ? `${h.event}${h.interval ? ` → ${h.interval}d` : ""}` : ""}</td>
+        <td>${h ? eventLabel(h) : ""}</td>
       </tr>`;
   }).join("");
 
