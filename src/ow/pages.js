@@ -363,7 +363,7 @@ export async function renderItem(request, env, id) {
   }).join("");
 
   const status = {
-    learning: "learning: needs 2 play days at the goal, at least 5 games between them",
+    learning: "learning: needs 2 play days at the goal with at least 5 games between them, or 10 games at the goal with no more than 7 on one day",
     due: `review due${state.overdue ? ` (${state.overdue} ${state.overdue === 1 ? "day" : "days"} over)` : ""}: the next game with this focus counts`,
     scheduled: `next review ${state.due} (${state.interval}-day interval${state.mature ? ", mature" : ""})`,
   }[state.status];
