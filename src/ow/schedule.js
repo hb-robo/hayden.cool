@@ -8,10 +8,12 @@
 // Observations before the due date don't move the schedule. They differ
 // only in when learning is done and how a review is graded:
 //
-// Items: learned when two separate play days with the item, each with at
-// least MIN_GAMES_PER_DAY counted games and LEARN_MIN_GAMES between them,
-// reach the goal on their pooled attempts. A review is the first counted
-// game on or after the due date, graded by its % against the goal.
+// Items: learned when the last SPAN_GAMES counted games since learning
+// began pool to the goal (attempts, not games), with no more than
+// SPAN_MAX_PER_DAY of them from one day. Spread out over weeks is fine;
+// one binge isn't.
+// A review is the first counted game on or after the due date, graded by
+// its % against the goal.
 //
 // Cards: learned when applied on two separate play days in a row (every
 // grade those days "applied"). A review is the first grade on or after the
@@ -21,8 +23,8 @@
 
 import { addDays, daysBetween } from "./dates.js";
 
-export const LEARN_MIN_GAMES = 5;
-export const MIN_GAMES_PER_DAY = 1;
+export const SPAN_GAMES = 10;
+export const SPAN_MAX_PER_DAY = 7;
 export const FIRST_INTERVAL = 7;
 export const MATURE_INTERVAL = 21;
 
@@ -135,6 +137,16 @@ const pct = (correct, total) => Math.round((100 * correct) / total);
 // a game that's just under.
 const atLeast = (correct, total, threshold) => correct * 100 >= threshold * total;
 
+// The last SPAN_GAMES games, if there are that many and no more than
+// SPAN_MAX_PER_DAY of them are from one day; else null.
+export function spanOf(games) {
+  const span = games.slice(-SPAN_GAMES);
+  if (span.length < SPAN_GAMES) return null;
+  const perDay = new Map();
+  for (const g of span) perDay.set(g.played_on, (perDay.get(g.played_on) ?? 0) + 1);
+  return Math.max(...perDay.values()) > SPAN_MAX_PER_DAY ? null : span;
+}
+
 // `item` needs goal_pct. `games` are the item's games with counts:
 // { played_on, correct, total }, in the order they were played.
 export function scheduleItem(item, games, today) {
@@ -142,18 +154,11 @@ export function scheduleItem(item, games, today) {
 
   return replay(byDay(games.filter((g) => g.total > 0)), today, {
     learned(days) {
-      const window = days.slice(-2);
-      if (window.length < 2) return null;
-      if (window.some((d) => d.obs.length < MIN_GAMES_PER_DAY)) return null;
-
-      const counted = window.flatMap((d) => d.obs);
-      if (counted.length < LEARN_MIN_GAMES) return null;
-
-      const correct = counted.reduce((n, g) => n + g.correct, 0);
-      const total = counted.reduce((n, g) => n + g.total, 0);
-      if (!atLeast(correct, total, goal)) return null;
-
-      return { pct: pct(correct, total), games: counted.length };
+      const span = spanOf(days.flatMap((d) => d.obs));
+      if (!span) return null;
+      const correct = span.reduce((n, g) => n + g.correct, 0);
+      const total = span.reduce((n, g) => n + g.total, 0);
+      return atLeast(correct, total, goal) ? { pct: pct(correct, total), games: span.length } : null;
     },
 
     review(game) {
