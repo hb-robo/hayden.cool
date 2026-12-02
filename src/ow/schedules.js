@@ -40,10 +40,9 @@ export function practiceOrder(items, schedules) {
     .sort(compare);
 }
 
-// A schedule event for history tables: "good → 44d (21d late)",
-// "learned → 7d (over 10 games)".
+// A schedule event for history tables: "good → 44d (21d late)".
 export const eventLabel = (h) =>
-  `${h.event}${h.interval ? ` → ${h.interval}d` : ""}${h.late ? ` <span class="muted">(${h.late}d late)</span>` : ""}${h.via ? ` <span class="muted">(over ${h.via})</span>` : ""}`;
+  `${h.event}${h.interval ? ` → ${h.interval}d` : ""}${h.late ? ` <span class="muted">(${h.late}d late)</span>` : ""}`;
 
 export function stateLabel(state) {
   if (state.status === "learning") return "learning";

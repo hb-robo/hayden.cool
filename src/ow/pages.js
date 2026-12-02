@@ -2,7 +2,7 @@ import { isAuthenticated } from "../shared/auth.js";
 import { escapeHtml, renderBody } from "../shared/html.js";
 import { DROP_EMPTY, FLAG_LEGEND, FORMATS, MODES, andList, formatShort, modeOf, flag, focusLabel, missing, notFound, page, ratio } from "./view.js";
 import { today } from "./match-form.js";
-import { scheduleItem } from "./schedule.js";
+import { SPAN_GAMES, SPAN_MAX_PER_DAY, scheduleItem } from "./schedule.js";
 import { MIN_EACH, MIN_GAMES, habitVsWins } from "./winlink.js";
 import { eventLabel, loadSchedules, practiceOrder, stateLabel } from "./schedules.js";
 import { newMatchForm } from "./write.js";
@@ -334,22 +334,34 @@ export async function renderItem(request, env, id) {
   ).bind(id).all()).results;
   const state = scheduleItem(item, games, today());
 
-  // One row per play day with counted attempts; 2-day % pools it with the
-  // previous such day, as learning does.
+  // One row per play day with counted attempts. "Last 10" pools the last
+  // SPAN_GAMES counted games as of that day, the window learning checks.
+  const counted = games.filter((x) => x.total > 0);
   const days = [];
-  for (const g of games.filter((x) => x.total > 0)) {
+  counted.forEach((g, i) => {
     if (days.at(-1)?.date !== g.played_on) days.push({ date: g.played_on, games: 0, correct: 0, total: 0 });
     Object.assign(days.at(-1), {
       games: days.at(-1).games + 1,
       correct: days.at(-1).correct + g.correct,
       total: days.at(-1).total + g.total,
+      upTo: i + 1,
     });
-  }
+  });
+  // The last 10 as of a day, or null before there are 10; `most` is the
+  // most games from one day among them (learning allows up to 7).
+  const lastTen = (d) => {
+    const span = counted.slice(0, d.upTo).slice(-SPAN_GAMES);
+    if (span.length < SPAN_GAMES) return null;
+    const perDay = new Map();
+    for (const g of span) perDay.set(g.played_on, (perDay.get(g.played_on) ?? 0) + 1);
+    const [busiest, most] = [...perDay].reduce((a, b) => (b[1] > a[1] ? b : a));
+    return { correct: span.reduce((n, g) => n + g.correct, 0), total: span.reduce((n, g) => n + g.total, 0), busiest, most };
+  };
   const pct = (c, t) => `${Math.round((100 * c) / t)}%`;
   const events = new Map(state.history.map((h) => [h.date, h]));
 
-  const rows = days.map((d, n) => {
-    const prev = days[n - 1];
+  const rows = days.map((d) => {
+    const ten = lastTen(d);
     const event = events.get(d.date);
     return `
       <tr>
@@ -357,13 +369,13 @@ export async function renderItem(request, env, id) {
         <td>${d.games}</td>
         <td>${d.correct}/${d.total}</td>
         <td>${pct(d.correct, d.total)}</td>
-        <td>${prev ? pct(d.correct + prev.correct, d.total + prev.total) : ""}</td>
+        <td>${ten ? `${pct(ten.correct, ten.total)}${ten.most > SPAN_MAX_PER_DAY ? ` <span class="muted">(${ten.most} on ${ten.busiest.slice(5)})</span>` : ""}` : ""}</td>
         <td>${event ? eventLabel(event) : ""}</td>
       </tr>`;
   }).join("");
 
   const status = {
-    learning: "learning: needs 2 play days at the goal with at least 5 games between them, or 10 games at the goal with no more than 7 on one day",
+    learning: "learning: needs its last 10 games at the goal, with no more than 7 of them on one day",
     due: `review due${state.overdue ? ` (${state.overdue} ${state.overdue === 1 ? "day" : "days"} over)` : ""}: the next game with this focus counts`,
     scheduled: `next review ${state.due} (${state.interval}-day interval${state.mature ? ", mature" : ""})`,
   }[state.status];
@@ -379,20 +391,20 @@ export async function renderItem(request, env, id) {
     ${item.failure_def ? `<p><span class="muted">failure:</span> ${escapeHtml(item.failure_def)}</p>` : ""}
 
     ${days.length ? percentChart({
-      label: `daily and 2-day % against the ${item.goal_pct}% goal`,
+      label: `daily and last-10-games % against the ${item.goal_pct}% goal`,
       goal: item.goal_pct / 100,
       series: [
         { kind: "dots", points: days.map((d) => ({ value: d.correct / d.total, title: `${d.date}: ${pct(d.correct, d.total)} that day` })) },
-        { kind: "line", points: days.map((d, n) => {
-          const p = days[n - 1];
-          return p ? { value: (d.correct + p.correct) / (d.total + p.total), title: `${d.date}: ${pct(d.correct + p.correct, d.total + p.total)} over 2 days` } : { value: null };
+        { kind: "line", points: days.map((d) => {
+          const ten = lastTen(d);
+          return ten ? { value: ten.correct / ten.total, title: `${d.date}: ${pct(ten.correct, ten.total)} over the last 10 games` } : { value: null };
         }) },
       ],
     }) : ""}
-    ${days.length ? `<p class="muted legend">dots: each day's % · line: 2-day % · dashed: goal</p>` : ""}
+    ${days.length ? `<p class="muted legend">dots: each day's % · line: last 10 games % · dashed: goal</p>` : ""}
     ${days.length
       ? `<div class="scroll"><table class="games">
-      <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>2-day %</th><th>schedule</th></tr>${rows}
+      <tr class="head"><th>date</th><th>games</th><th>correct/total</th><th>day %</th><th>last 10</th><th>schedule</th></tr>${rows}
     </table></div>`
       : `<p class="muted">no counted games yet.</p>`}
 

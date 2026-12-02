@@ -8,12 +8,10 @@
 // Observations before the due date don't move the schedule. They differ
 // only in when learning is done and how a review is graded:
 //
-// Items: learned either way, on pooled attempts at or above the goal:
-//   - two days: the last two play days with the item, each with at least
-//     MIN_GAMES_PER_DAY counted games and LEARN_MIN_GAMES between them; or
-//   - a span: the last SPAN_GAMES counted games, with no more than
-//     SPAN_MAX_PER_DAY of them from one day, for heroes played a game or
-//     two at a time. Spread out is fine; one binge isn't.
+// Items: learned when the last SPAN_GAMES counted games since learning
+// began pool to the goal (attempts, not games), with no more than
+// SPAN_MAX_PER_DAY of them from one day. Spread out over weeks is fine;
+// one binge isn't.
 // A review is the first counted game on or after the due date, graded by
 // its % against the goal.
 //
@@ -25,8 +23,6 @@
 
 import { addDays, daysBetween } from "./dates.js";
 
-export const LEARN_MIN_GAMES = 5;
-export const MIN_GAMES_PER_DAY = 1;
 export const SPAN_GAMES = 10;
 export const SPAN_MAX_PER_DAY = 7;
 export const FIRST_INTERVAL = 7;
@@ -158,24 +154,11 @@ export function scheduleItem(item, games, today) {
 
   return replay(byDay(games.filter((g) => g.total > 0)), today, {
     learned(days) {
-      const pooled = (games) => {
-        const correct = games.reduce((n, g) => n + g.correct, 0);
-        const total = games.reduce((n, g) => n + g.total, 0);
-        return atLeast(correct, total, goal) ? { pct: pct(correct, total), games: games.length } : null;
-      };
-
-      // Two days.
-      const window = days.slice(-2);
-      if (window.length === 2 && window.every((d) => d.obs.length >= MIN_GAMES_PER_DAY)) {
-        const counted = window.flatMap((d) => d.obs);
-        const done = counted.length >= LEARN_MIN_GAMES && pooled(counted);
-        if (done) return { ...done, via: "2 days" };
-      }
-
-      // A span of games.
       const span = spanOf(days.flatMap((d) => d.obs));
-      const done = span && pooled(span);
-      return done && { ...done, via: `${SPAN_GAMES} games` };
+      if (!span) return null;
+      const correct = span.reduce((n, g) => n + g.correct, 0);
+      const total = span.reduce((n, g) => n + g.total, 0);
+      return atLeast(correct, total, goal) ? { pct: pct(correct, total), games: span.length } : null;
     },
 
     review(game) {
